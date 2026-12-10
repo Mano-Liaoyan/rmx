@@ -43,6 +43,9 @@ wayland-client = { version = "0.31", default-features = false, optional = true }
 wayland-protocols = { version = "0.32", default-features = false, features = ["client"], optional = true }
 tokio = { version = "1", default-features = false, features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 
+[build-dependencies]
+embed-resource = "3"
+
 [dev-dependencies]
 tempfile = { version = "3", default-features = false, features = ["getrandom"] }
 

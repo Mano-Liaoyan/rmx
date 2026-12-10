@@ -1,0 +1,2 @@
+// Resource ordinal 1, which the window asks for in `window_attributes`.
+1 ICON "../../packaging/windows/rmx.ico"
