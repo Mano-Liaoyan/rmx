@@ -650,8 +650,15 @@ fn window_attributes(size: (f64, f64), maximized: bool) -> WindowAttributes {
         };
         X11::with_name(Wayland::with_name(Window::default_attributes(), "rmx", "rmx"), "rmx", "rmx")
     };
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(target_os = "macos")]
     let attributes = Window::default_attributes();
+    // The icon that `build.rs` builds into the executable, or the taskbar shows a blank one.
+    #[cfg(windows)]
+    let attributes = {
+        use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
+        let icon = winit::window::Icon::from_resource(1, None).ok();
+        Window::default_attributes().with_taskbar_icon(icon.clone()).with_window_icon(icon)
+    };
     attributes
         .with_title("rmx")
         .with_decorations(false)
