@@ -48,14 +48,14 @@ pub use rdp_advanced::{
     parse_keyboard_layout,
 };
 pub use settings::{
-    SettingsDraft, SettingsState, SettingsView, SyncDraft, SyncKind, settings_dialog,
+    SettingsDraft, SettingsState, SettingsView, SyncDraft, SyncKind, UpdatesView, settings_dialog,
 };
 pub use snippets::{SnippetRow, SnippetsState, snippets_dialog};
 pub use tabs::{TabStripState, TabView, tab_strip};
 pub use text_view::{
     DiffLine, DiffRow, DiffView, FilesBody, Highlight, HighlightLine, TextView, TokenRun,
 };
-pub use title_bar::{TitleBarView, title_bar};
+pub use title_bar::{TitleBarView, UpdateButton, title_bar};
 pub use tree::{
     NodeKind, SIDEBAR_STATUS_HEIGHT, SessionDot, SidebarStatus, TreeModel, TreeNode, TreeState,
     connection_tree, sidebar, sidebar_status,

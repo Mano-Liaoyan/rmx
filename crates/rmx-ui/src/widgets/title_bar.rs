@@ -1,4 +1,5 @@
-//! The single row at the top of the window: drag region, tabs and window controls.
+//! The single row at the top of the window: drag region, tabs, an update when there is one, and
+//! window controls.
 
 use std::time::Instant;
 
@@ -25,6 +26,17 @@ pub struct TitleBarView<'a> {
     pub maximized: bool,
     pub sidebar_open: bool,
     pub sidebar_width: f32,
+    /// A newer release to offer, beside the window controls.
+    pub update: Option<UpdateButton<'a>>,
+}
+
+/// The button offering a newer release.
+#[derive(Clone, Copy, Debug)]
+pub struct UpdateButton<'a> {
+    /// What hovering it says, such as "Update to rmx 0.2.0".
+    pub tip: &'a str,
+    /// False while the update is downloading.
+    pub ready: bool,
 }
 
 /// Draw the title bar in `rect`, which is [`STRIP_HEIGHT`] tall.
@@ -82,6 +94,21 @@ pub fn title_bar(
         }
         if response.clicked() {
             action = Some(control_action);
+        }
+    }
+
+    if let Some(update) = view.update {
+        right -= CONTROL;
+        let cell = Rect::from_min_size(pos2(right, top), Vec2::splat(CONTROL));
+        right -= CONTROL_GAP;
+        let sense = if update.ready { Sense::click() } else { Sense::hover() };
+        let response = ui.interact(cell, id.with("update"), sense);
+        // The hover and press backgrounds of the controls beside it, and the same grey.
+        paint_icon_button(ui, cell, ' ', 14., &response);
+        let color = if response.hovered() { p.foreground } else { p.muted_fg };
+        crate::draw::download(ui.painter(), cell.center(), 14., color);
+        if response.on_hover_text(update.tip).clicked() {
+            action = Some(UiAction::UpdateInstall);
         }
     }
 

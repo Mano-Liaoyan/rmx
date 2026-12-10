@@ -1008,6 +1008,7 @@ fn parse_interface_step(step: &str) -> Option<Step> {
         let draft = SettingsDraft {
             theme: ThemeMode::Dark,
             confirm_close: true,
+            check_updates: true,
             auto_lock_minutes: "15".into(),
             sync: sync_draft(&fields)?,
             sync_on_save: true,

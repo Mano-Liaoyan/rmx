@@ -12,9 +12,9 @@ use rmx_ui::widgets::{
     ConnectionDraft, ImportPreviewState, ImportProblem, ImportRow, InheritedLogin,
     NewConnectionState, NodeKind, PaneBarView, PaneStatus, Panels, PromptState, QuickItem,
     QuickOpenState, Reveal, SettingsDraft, SettingsState, SettingsView, SyncDraft, TabStripState,
-    TabView, TitleBarView, TreeModel, TreeNode, TreeState, connection_tree, import_preview_dialog,
-    new_connection_dialog, pane_bar, prompt_dialog, quick_open, settings_dialog, tab_strip,
-    title_bar,
+    TabView, TitleBarView, TreeModel, TreeNode, TreeState, UpdateButton, UpdatesView,
+    connection_tree, import_preview_dialog, new_connection_dialog, pane_bar, prompt_dialog,
+    quick_open, settings_dialog, tab_strip, title_bar,
 };
 use rmx_ui::{NodeId, PaneId, Protocol, TabId, ThemeMode, UiAction};
 
@@ -360,8 +360,13 @@ fn title_bar_routes_its_controls() {
     let tabs = tabs_vm(&[1]);
     let mut state = TabStripState::default();
     let bar = Rect::from_min_size(pos2(0., 0.), vec2(SCREEN.width(), STRIP_HEIGHT));
-    let view =
-        TitleBarView { tabs: &tabs, maximized: false, sidebar_open: true, sidebar_width: 260. };
+    let view = TitleBarView {
+        tabs: &tabs,
+        maximized: false,
+        sidebar_open: true,
+        sidebar_width: 260.,
+        update: None,
+    };
     let now = Instant::now();
     let mut draw = |ui: &mut Ui| title_bar(ui, bar, &view, &mut state, now);
 
@@ -370,6 +375,34 @@ fn title_bar_routes_its_controls() {
     assert_eq!(harness.click(at(52.), &mut draw), Some(UiAction::WindowToggleMaximize));
     assert_eq!(harness.click(at(84.), &mut draw), Some(UiAction::WindowMinimize));
     assert_eq!(harness.click(pos2(20., 20.), &mut draw), Some(UiAction::ToggleSidebar));
+    assert_eq!(harness.click(at(116.), &mut draw), None, "no update, no button");
+}
+
+#[test]
+fn title_bar_offers_an_update_beside_the_window_controls() {
+    let mut harness = Harness::new();
+    let tabs = tabs_vm(&[1]);
+    let mut state = TabStripState::default();
+    let bar = Rect::from_min_size(pos2(0., 0.), vec2(SCREEN.width(), STRIP_HEIGHT));
+    let now = Instant::now();
+    let at = pos2(SCREEN.right() - 116., 20.);
+    for (ready, expected) in [(true, Some(UiAction::UpdateInstall)), (false, None)] {
+        let update = Some(UpdateButton { tip: "Update to rmx 0.2.0", ready });
+        let view = TitleBarView {
+            tabs: &tabs,
+            maximized: false,
+            sidebar_open: true,
+            sidebar_width: 260.,
+            update,
+        };
+        let mut draw = |ui: &mut Ui| title_bar(ui, bar, &view, &mut state, now);
+        assert_eq!(harness.click(at, &mut draw), expected, "ready: {ready}");
+        // The controls stay where they were.
+        assert_eq!(
+            harness.click(pos2(SCREEN.right() - 84., 20.), &mut draw),
+            Some(UiAction::WindowMinimize)
+        );
+    }
 }
 
 #[test]
@@ -378,8 +411,13 @@ fn title_bar_empty_space_drags_the_window() {
     let tabs = tabs_vm(&[1]);
     let mut state = TabStripState::default();
     let bar = Rect::from_min_size(pos2(0., 0.), vec2(SCREEN.width(), STRIP_HEIGHT));
-    let view =
-        TitleBarView { tabs: &tabs, maximized: false, sidebar_open: true, sidebar_width: 260. };
+    let view = TitleBarView {
+        tabs: &tabs,
+        maximized: false,
+        sidebar_open: true,
+        sidebar_width: 260.,
+        update: None,
+    };
     let now = Instant::now();
     let mut draw = |ui: &mut Ui| title_bar(ui, bar, &view, &mut state, now);
 
@@ -807,15 +845,8 @@ fn placed_texts(harness: &mut Harness, mut draw: impl FnMut(&mut Ui)) -> Vec<(St
 fn settings_turn_the_question_before_closing_off_and_on() {
     let mut harness = Harness::new();
     let mut state = SettingsState::default();
-    state.open(SettingsDraft {
-        theme: ThemeMode::Dark,
-        confirm_close: true,
-        auto_lock_minutes: "15".to_owned(),
-        sync: SyncDraft::default(),
-        sync_on_save: true,
-        sync_interval_minutes: String::new(),
-    });
-    let view = SettingsView { vault: "vault.rmxdb", syncing: false, unencrypted: false };
+    state.open(settings_draft());
+    let view = settings_view(UPDATABLE);
     let mut panels = Panels::default();
     let mut draw = |ui: &mut Ui| settings_dialog(ui.ctx(), &mut state, &view, &mut panels);
     for _ in 0..3 {
@@ -837,6 +868,111 @@ fn settings_turn_the_question_before_closing_off_and_on() {
     let action = harness.click(*save, &mut draw);
     let Some(UiAction::SettingsSave(draft)) = action else { panic!("{action:?}") };
     assert!(!draft.confirm_close);
+}
+
+fn settings_draft() -> SettingsDraft {
+    SettingsDraft {
+        theme: ThemeMode::Dark,
+        confirm_close: true,
+        check_updates: true,
+        auto_lock_minutes: "15".to_owned(),
+        sync: SyncDraft::default(),
+        sync_on_save: true,
+        sync_interval_minutes: String::new(),
+    }
+}
+
+/// A release build that has found a newer release.
+const UPDATABLE: UpdatesView<'static> = UpdatesView {
+    version: "0.1.17",
+    status: "rmx 0.2.0 is available",
+    failed: false,
+    enabled: true,
+    can_check: true,
+    can_update: true,
+};
+
+fn settings_view(updates: UpdatesView<'static>) -> SettingsView<'static> {
+    SettingsView { vault: "vault.rmxdb", syncing: false, unencrypted: false, updates }
+}
+
+#[test]
+fn settings_show_the_version_and_check_and_update_without_closing() {
+    let mut harness = Harness::new();
+    let mut state = SettingsState::default();
+    state.open(settings_draft());
+    let view = settings_view(UPDATABLE);
+    let mut panels = Panels::default();
+    let mut draw = |ui: &mut Ui| settings_dialog(ui.ctx(), &mut state, &view, &mut panels);
+    for _ in 0..3 {
+        harness.frame(vec![], |ui| drop(draw(ui)));
+    }
+    let texts = placed_texts(&mut harness, |ui| drop(draw(ui)));
+    let find = |name: &str| {
+        texts.iter().find(|(text, _)| text == name).map(|(_, at)| *at).unwrap_or_else(|| {
+            panic!("{name} is shown: {:?}", texts.iter().map(|t| &t.0).collect::<Vec<_>>())
+        })
+    };
+    for shown in ["Version", "0.1.17", "Auto-check", "Updates", "rmx 0.2.0 is available"] {
+        find(shown);
+    }
+    assert_eq!(harness.click(find("Update"), &mut draw), Some(UiAction::UpdateInstall));
+    assert_eq!(harness.click(find("Check now"), &mut draw), Some(UiAction::UpdateCheck));
+    drop(draw);
+    assert!(state.is_open(), "checking and updating leave the dialog open");
+}
+
+#[test]
+fn settings_turn_automatic_checks_off() {
+    let mut harness = Harness::new();
+    let mut state = SettingsState::default();
+    state.open(settings_draft());
+    let view = settings_view(UPDATABLE);
+    let mut panels = Panels::default();
+    let mut draw = |ui: &mut Ui| settings_dialog(ui.ctx(), &mut state, &view, &mut panels);
+    for _ in 0..3 {
+        harness.frame(vec![], |ui| drop(draw(ui)));
+    }
+    let texts = placed_texts(&mut harness, |ui| drop(draw(ui)));
+    let (_, label) = texts.iter().find(|(text, _)| text == "Auto-check").expect("shown");
+    let (_, off) = texts
+        .iter()
+        .filter(|(text, at)| text == "Off" && (at.y - label.y).abs() < 4.)
+        .min_by(|a, b| (a.1.x - label.x).total_cmp(&(b.1.x - label.x)))
+        .expect("the setting has an Off");
+    let off = *off;
+    harness.click(off, &mut draw);
+    let texts = placed_texts(&mut harness, |ui| drop(draw(ui)));
+    let (_, save) = texts.iter().find(|(text, _)| text == "Save").expect("Save is shown");
+    let action = harness.click(*save, &mut draw);
+    let Some(UiAction::SettingsSave(draft)) = action else { panic!("{action:?}") };
+    assert!(!draft.check_updates);
+    assert!(draft.confirm_close, "only that setting changed");
+}
+
+#[test]
+fn a_build_from_source_shows_its_version_and_offers_no_checks() {
+    let mut harness = Harness::new();
+    let mut state = SettingsState::default();
+    state.open(settings_draft());
+    let view = settings_view(UpdatesView {
+        version: "0.1.17 (built from source)",
+        status: "Built from source: updates are not checked",
+        failed: false,
+        enabled: false,
+        can_check: false,
+        can_update: false,
+    });
+    let mut panels = Panels::default();
+    let mut draw = |ui: &mut Ui| settings_dialog(ui.ctx(), &mut state, &view, &mut panels);
+    for _ in 0..3 {
+        harness.frame(vec![], |ui| drop(draw(ui)));
+    }
+    let texts = harness.texts(|ui| drop(draw(ui)));
+    assert!(texts.iter().any(|text| text == "0.1.17 (built from source)"));
+    for hidden in ["Auto-check", "Check now", "Update"] {
+        assert!(!texts.iter().any(|text| text == hidden), "{hidden} is not offered");
+    }
 }
 
 fn import_state() -> ImportPreviewState {

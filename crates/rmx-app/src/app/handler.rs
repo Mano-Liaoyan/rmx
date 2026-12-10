@@ -76,6 +76,7 @@ impl ApplicationHandler<AppEvent> for App {
                     at.preview_rdp_files(files);
                 }
             },
+            AppEvent::Update(status) => running.update_status(status),
             AppEvent::LogFailed(id, path, why) => {
                 if let Some(mut at) = running.at_pane(id) {
                     at.log_failed(id, &path, why);
@@ -476,5 +477,6 @@ fn app_event_name(event: &AppEvent) -> &'static str {
         AppEvent::Vault(_) => "vault",
         AppEvent::LogFailed(..) => "log-failed",
         AppEvent::RdpFiles(_) => "rdp-files",
+        AppEvent::Update(_) => "update",
     }
 }

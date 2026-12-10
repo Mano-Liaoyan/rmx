@@ -146,6 +146,7 @@ impl At<'_> {
             theme: self.core.theme,
             panels: self.core.ui.panels,
             confirm_close: self.core.confirm_close,
+            check_updates: self.core.check_updates,
         }
     }
 

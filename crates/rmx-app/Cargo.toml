@@ -36,6 +36,8 @@ rmx-transfer = { path = "../rmx-transfer" }
 rmx-vault = { path = "../rmx-vault" }
 rmx-vnc = { path = "../rmx-vnc" }
 ring = "0.17"
+# The latest release, as GitHub's API describes it. Already built for IronRDP.
+serde_json = { version = "1", default-features = false, features = ["std"] }
 wayland-backend = { version = "0.3", default-features = false, features = ["client_system"], optional = true }
 wayland-client = { version = "0.31", default-features = false, optional = true }
 wayland-protocols = { version = "0.32", default-features = false, features = ["client"], optional = true }

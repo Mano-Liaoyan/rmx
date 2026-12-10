@@ -367,6 +367,8 @@ impl At<'_> {
                 }
             },
             UiAction::PaneClose(rmx_ui::PaneId(pane)) => self.close(pane),
+            // Updating closes everything, once the helper is ready.
+            UiAction::UpdateInstall => self.core.updater.install(),
             _ => (),
         }
     }

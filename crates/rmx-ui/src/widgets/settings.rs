@@ -63,6 +63,8 @@ pub struct SettingsDraft {
     pub theme: ThemeMode,
     /// Ask before a close ends live sessions. Kept on this device, like the theme.
     pub confirm_close: bool,
+    /// Look for a newer release at start and daily. Kept on this device too.
+    pub check_updates: bool,
     /// Minutes without input until the vault locks; empty or 0 never does.
     pub auto_lock_minutes: String,
     pub sync: SyncDraft,
@@ -107,6 +109,24 @@ pub struct SettingsView<'a> {
     pub syncing: bool,
     /// The database has no master password, so there is nothing to lock.
     pub unencrypted: bool,
+    pub updates: UpdatesView<'a>,
+}
+
+/// What the Updates section shows.
+#[derive(Clone, Copy, Debug)]
+pub struct UpdatesView<'a> {
+    /// This build's version, as it is shown.
+    pub version: &'a str,
+    /// What the updater is doing, or last found.
+    pub status: &'a str,
+    /// Whether that is a failure.
+    pub failed: bool,
+    /// Whether this build checks at all: a build from source does not.
+    pub enabled: bool,
+    /// Whether a check can start now.
+    pub can_check: bool,
+    /// Whether there is a newer release to install now.
+    pub can_update: bool,
 }
 
 fn row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
@@ -226,6 +246,45 @@ fn on_off(ui: &mut Ui, salt: Id, value: &mut bool) {
     }
 }
 
+/// The version, whether to check by itself, what it found, and the buttons to check and update.
+fn updates_section(
+    ui: &mut Ui,
+    id: Id,
+    draft: &mut SettingsDraft,
+    view: &UpdatesView<'_>,
+) -> Option<UiAction> {
+    let p = palette(ui);
+    let mut action = None;
+    row(ui, "Version", |ui| {
+        ui.label(RichText::new(view.version).font(fonts::mono(TEXT_SM)).color(p.muted_fg));
+    });
+    if view.enabled {
+        row(ui, "Auto-check", |ui| on_off(ui, id.with("check-updates"), &mut draft.check_updates));
+    }
+    row(ui, "Updates", |ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if view.enabled {
+                let update =
+                    button_full(ui, None, "Update", ButtonKind::Secondary, view.can_update, None);
+                if update.clicked() {
+                    action = Some(UiAction::UpdateInstall);
+                }
+                let check =
+                    button_full(ui, None, "Check now", ButtonKind::Secondary, view.can_check, None);
+                if check.clicked() {
+                    action = Some(UiAction::UpdateCheck);
+                }
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                let color = if view.failed { p.danger } else { p.muted_fg };
+                let status = RichText::new(view.status).font(fonts::regular(TEXT_SM)).color(color);
+                ui.add(egui::Label::new(status).truncate()).on_hover_text(view.status);
+            });
+        });
+    });
+    action
+}
+
 fn settings_body(
     ui: &mut Ui,
     id: Id,
@@ -291,6 +350,11 @@ fn settings_body(
                     on_off(ui, id.with("on-save"), &mut draft.sync_on_save)
                 });
                 field(ui, id, "Every, min", &mut draft.sync_interval_minutes, "", false);
+            }
+
+            group_rule(ui);
+            if let Some(asked) = updates_section(ui, id, draft, &view.updates) {
+                action = Some(asked);
             }
 
             group_rule(ui);

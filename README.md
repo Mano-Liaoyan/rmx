@@ -103,7 +103,9 @@ SHA-256 of every file in `SHA256SUMS`.
 | openSUSE, Fedora, RHEL | `rmx-<version>-1.x86_64.rpm` | `sudo zypper install ./rmx-*.rpm` or `sudo dnf install ./rmx-*.rpm` |
 | Debian, Ubuntu | `rmx_<version>-1_amd64.deb` | `sudo apt install ./rmx_*.deb` |
 | Windows 10 and 11 (x64) | `rmx-<version>-x64.msi` | Run the installer |
+| Windows, without installing | `rmx-<version>-x64.exe` | Put it anywhere you can write to and run it |
 | macOS (Apple silicon and Intel) | `rmx-<version>-universal.dmg` | Drag rmx to Applications |
+| Linux, without a package | `rmx-<version>-x86_64-linux` | `chmod +x` it, put it in `~/.local/bin` or anywhere you can write to, and run it |
 
 Notes:
 
@@ -115,6 +117,23 @@ Notes:
   → *Open*.
 
 On first start, rmx asks you to create a vault, or to join one you already sync elsewhere.
+
+### Updates
+
+rmx looks for a newer release a few seconds after it starts, then once a day. When there is one, a
+download button appears beside the window controls; click it, or **Update** under *Settings →
+Updates*, and rmx downloads the release file for how it was installed, checks its size, quits
+(saving your windows as usual) and comes back as the new version. Before that it asks, as closing
+does, if that would disconnect live sessions or lose unsaved edits.
+
+- The `.msi` updates through Windows Installer, which asks for administrator rights.
+- A portable `.exe`, an app from the `.dmg`, or a Linux binary are swapped in place, so their
+  folder has to be one you can write to.
+- A `.deb` or `.rpm` install belongs to your package manager: rmx opens the release page instead.
+
+*Settings → Updates* shows the version, what the last check found, and **Check now**. Turn
+*Auto-check* off to only check when you ask. Builds from source never check: only release builds
+carry the tag the updater compares against.
 
 ## Keyboard shortcuts
 
@@ -215,6 +234,13 @@ Some tests need more than `cargo test` gives them:
   reason instead of failing. Each run of the app is stopped after 15 minutes, so nothing hangs.
 - **On a real display.** `cargo run -p xtask -- bench --real-display` samples KWin as well, when
   KWin is the compositor; with any other the KWin figures in its report say `not sampled`.
+- **The updater.** A build is a release build to the updater when `RMX_RELEASE_TAG` holds its tag
+  at build time, as the release workflow sets it, so `RMX_RELEASE_TAG=v0.1.0 cargo build
+  --release` makes a copy that finds every release newer. `RMX_UPDATE_FEED` points that copy at
+  another feed than GitHub's `releases/latest`, which may be a `file://` URL to a JSON file of the
+  same shape whose files are `file://` URLs too. Run it from a scratch folder, so the helper swaps
+  that copy and not one you use, with `RMX_DATA_DIR` pointing at a scratch folder too. What the
+  helper did is in `update.log` in the download's folder, `rmx-update-*` in the temp directory.
 - **Performance.** `cargo run -p xtask -- bench` measures frame times, startup, allocations and
   binary size against the budgets in [`xtask/src/main.rs`](xtask/src/main.rs).
 

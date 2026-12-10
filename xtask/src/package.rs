@@ -46,8 +46,10 @@ pub fn package() -> Result<(), String> {
     let source = pack.stdout.take().ok_or("tar has no stdout")?;
     let mut build = spawn(
         Command::new(engine)
-            // Passing just the name hands on the host's value, if it has one.
-            .args(["run", "--rm", "-i", "--env", "CARGO_BUILD_JOBS", IMAGE, "sh", "-c", IN_CONTAINER])
+            // Passing just the name hands on the host's value, if it has one: the release
+            // workflow's tag, which turns on the updater, comes in so.
+            .args(["run", "--rm", "-i", "--env", "CARGO_BUILD_JOBS", "--env", "RMX_RELEASE_TAG"])
+            .args([IMAGE, "sh", "-c", IN_CONTAINER])
             .stdin(source)
             .stdout(Stdio::piped()),
     )?;
