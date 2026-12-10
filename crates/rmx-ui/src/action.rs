@@ -358,6 +358,10 @@ pub enum UiAction {
     SettingsSave(Box<SettingsDraft>),
     SettingsCancel,
     SyncNow,
+    /// Look for a newer release now.
+    UpdateCheck,
+    /// Download the newer release, install it and restart.
+    UpdateInstall,
     /// Save a snippet, as new when it has no number yet.
     SnippetSave {
         id: Option<u64>,

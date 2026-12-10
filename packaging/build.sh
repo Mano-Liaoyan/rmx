@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the binary once and packs it into a .deb and an .rpm in /out. Runs inside the image from
+# Builds the binary once and packs it into a .deb and an .rpm in /out, with the bare binary beside
+# them for running from anywhere, which is also what updates a binary run that way. Runs inside the image from
 # packaging/Containerfile, in a private copy of the source tree; `cargo run -p xtask -- package`
 # is what starts it.
 
@@ -62,6 +63,8 @@ rpmbuild -bb --target x86_64 \
     --define "rmx_version $package_version" \
     --define "rmx_payload $rpm_payload" \
     packaging/rmx.spec
+
+install -m755 "$binary" "/out/rmx-${version}-x86_64-linux"
 
 echo "rmx $version: max GLIBC symbol version $max_glibc" >&2
 ls -l /out >&2

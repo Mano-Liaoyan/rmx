@@ -24,10 +24,11 @@ use rmx_ui::widgets::{
     NewConnectionState, NodeKind, PaneBarView, Panels, PromptState, QuickItem, QuickOpenState,
     Reveal, SIDEBAR_STATUS_HEIGHT, SessionDot, SettingsState, SettingsView, SidebarStatus,
     SnippetRow, SnippetsState, TabStripState, TabView, TitleBarView, TreeModel, TreeState,
-    VaultSetupState, VaultSetupView, VaultState, VaultView, context_menu, empty_state, files_pane,
-    host_key_dialog, import_preview_dialog, new_connection_dialog, paint_pill, pane_bar,
-    pane_notice, pane_overlay, prompt_dialog, quick_open, resize_handle, settings_dialog, sidebar,
-    sidebar_status, snippets_dialog, title_bar, vault_setup, vault_unlock,
+    UpdateButton, UpdatesView, VaultSetupState, VaultSetupView, VaultState, VaultView,
+    context_menu, empty_state, files_pane, host_key_dialog, import_preview_dialog,
+    new_connection_dialog, paint_pill, pane_bar, pane_notice, pane_overlay, prompt_dialog,
+    quick_open, resize_handle, settings_dialog, sidebar, sidebar_status, snippets_dialog,
+    title_bar, vault_setup, vault_unlock,
 };
 use rmx_ui::{FileSide, NodeId, Protocol, TabId, UiAction, fonts, icons};
 use std::collections::HashMap;
@@ -238,6 +239,8 @@ pub struct Common {
     pub logins: Vec<InheritedLogin>,
     /// The sizes the panels were dragged to, the same in every window.
     pub panels: Panels,
+    /// What the updater is doing, or found.
+    pub update: crate::update::Shown,
 }
 
 impl Default for Common {
@@ -264,6 +267,7 @@ impl Default for Common {
             snippets: Arc::default(),
             logins: Vec::new(),
             panels: Panels::default(),
+            update: crate::update::Shown::new(crate::update::stamped()),
         }
     }
 }
@@ -731,6 +735,10 @@ impl Shell {
             maximized: view.maximized,
             sidebar_open: self.sidebar_open,
             sidebar_width: self.sidebar_width,
+            update: common.update.status.newer().map(|_| UpdateButton {
+                tip: &common.update.tip,
+                ready: common.update.status.can_update(),
+            }),
         };
         let action = title_bar(ui, bar, &title, &mut self.tabs, now);
         self.actions.extend(action);
@@ -806,7 +814,17 @@ impl Shell {
 
         let syncing = matches!(common.sync, SyncState::Running);
         let vault = short_path(&common.vault_path);
-        let settings = SettingsView { vault: &vault, syncing, unencrypted: common.unencrypted };
+        let update = &common.update;
+        let updates = UpdatesView {
+            version: &update.version,
+            status: &update.text,
+            failed: update.status.failed(),
+            enabled: update.status != crate::update::Status::Unstamped,
+            can_check: update.status.can_check(),
+            can_update: update.status.can_update(),
+        };
+        let settings =
+            SettingsView { vault: &vault, syncing, unencrypted: common.unencrypted, updates };
         let action = settings_dialog(&ctx, &mut self.settings, &settings, &mut common.panels);
         self.actions.extend(action);
 

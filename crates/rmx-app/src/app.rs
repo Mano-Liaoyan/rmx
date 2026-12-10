@@ -94,6 +94,7 @@ mod pointer;
 mod prompts;
 #[cfg(feature = "bench")]
 mod script;
+mod updates;
 mod view;
 mod windows;
 
@@ -129,6 +130,8 @@ pub enum AppEvent {
     LogFailed(PaneId, std::path::PathBuf, String),
     /// `.rdp` files have been read, for the import preview.
     RdpFiles(Vec<crate::rdp_file::ImportedFile>),
+    /// What the updater is doing, or found.
+    Update(crate::update::Status),
 }
 
 struct ProxySink(EventLoopProxy<AppEvent>);
@@ -271,6 +274,12 @@ struct Core {
     theme: ThemeMode,
     /// Ask before a close ends live sessions: see [`crate::closing`].
     confirm_close: bool,
+    /// Look for a newer release by itself: see [`crate::update`].
+    check_updates: bool,
+    updater: crate::update::Updater,
+    /// The helper installing an update waits for the application to end, which it does once the
+    /// current event is over.
+    restart: bool,
     /// When the vault's thread last heard the user is there.
     touched: Instant,
     /// Whether the first tab has been seen to: a shell opened for the vault, as happens the first
@@ -542,6 +551,13 @@ impl App {
         shell.sidebar_width = layout.panels.sidebar;
         let panels = layout.panels;
         let vault = store::spawn(runtime.handle().clone(), self.proxy.clone(), paths, state)?;
+        let proxy = self.proxy.clone();
+        let updater = crate::update::Updater::start(
+            runtime.handle(),
+            crate::update::stamped(),
+            layout.check_updates,
+            move |status| drop(proxy.send_event(AppEvent::Update(status))),
+        );
         #[cfg(feature = "bench")]
         {
             self.bench.renderer = Gfx::renderer_name();
@@ -562,6 +578,9 @@ impl App {
             answer: None,
             theme: layout.theme,
             confirm_close: layout.confirm_close,
+            check_updates: layout.check_updates,
+            updater,
+            restart: false,
             touched: Instant::now(),
             opened_first_tab: false,
             ui: common,

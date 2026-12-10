@@ -100,6 +100,27 @@ pub(crate) fn moon(painter: &Painter, center: Pos2, size: f32, color: Color32) {
     painter.add(Shape::closed_line(points, stroke));
 }
 
+/// Lucide's `download`, which is not in the font subset, drawn from the same geometry.
+pub(crate) fn download(painter: &Painter, center: Pos2, size: f32, color: Color32) {
+    let unit = size / 24.;
+    let at = |x: f32, y: f32| center + vec2((x - 12.) * unit, (y - 12.) * unit);
+    let stroke = Stroke::new(2. * unit, color);
+    painter.line_segment([at(12., 15.), at(12., 3.)], stroke);
+    painter.add(Shape::line(vec![at(7., 10.), at(12., 15.), at(17., 10.)], stroke));
+    // The tray, its two corners rounded with a radius of 2.
+    let corner = |x: f32, y: f32, from: f32| {
+        (0..=4u8).map(move |step| {
+            let angle = from + std::f32::consts::FRAC_PI_2 * f32::from(step) / 4.;
+            at(x + 2. * angle.cos(), y + 2. * angle.sin())
+        })
+    };
+    let mut tray = vec![at(21., 15.)];
+    tray.extend(corner(19., 19., 0.));
+    tray.extend(corner(5., 19., std::f32::consts::FRAC_PI_2));
+    tray.push(at(3., 15.));
+    painter.add(Shape::line(tray, stroke));
+}
+
 /// Lucide's `file`, which is not in the font subset, drawn from the same geometry.
 pub(crate) fn file_icon(painter: &Painter, center: Pos2, size: f32, color: Color32) {
     let unit = size / 24.;

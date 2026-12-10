@@ -28,10 +28,10 @@ use rmx_ui::theme::{self, CONTROL_HEIGHT, PANE_BAR_HEIGHT, SIDEBAR_WIDTH, STRIP_
 use rmx_ui::widgets::{
     ButtonKind, ContextMenu, HostKeyStatus, HostKeyView, InputOptions, MenuItem,
     NewConnectionState, NodeKind, PaneBarView, PaneStatus, QuickItem, QuickOpenState, Reveal,
-    SessionDot, TabStripState, TabView, TitleBarView, TreeModel, TreeNode, TreeState, VaultState,
-    VaultView, button, button_full, context_menu, host_key_body, host_key_dialog, icon_button,
-    new_connection_body, new_connection_dialog, pane_bar, quick_open, quick_open_body, segmented,
-    sidebar, text_input, title_bar, vault_unlock,
+    SessionDot, TabStripState, TabView, TitleBarView, TreeModel, TreeNode, TreeState, UpdateButton,
+    VaultState, VaultView, button, button_full, context_menu, host_key_body, host_key_dialog,
+    icon_button, new_connection_body, new_connection_dialog, pane_bar, quick_open, quick_open_body,
+    segmented, sidebar, text_input, title_bar, vault_unlock,
 };
 use rmx_ui::{Chrome, NodeId, PaneId, Protocol, TabId, ThemeMode, UiAction, icons};
 use winit::application::ApplicationHandler;
@@ -254,6 +254,7 @@ impl Gallery {
             maximized: false,
             sidebar_open: true,
             sidebar_width: SIDEBAR_WIDTH,
+            update: Some(UpdateButton { tip: "Update to rmx 0.2.0", ready: true }),
         };
         let action = title_bar(ui, bar, &view, &mut self.tabs, now);
         self.note(action);

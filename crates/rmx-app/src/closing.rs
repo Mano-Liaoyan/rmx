@@ -65,6 +65,18 @@ pub fn live_sessions<'a>(panes: &'a [Pane], closing: &[PaneId]) -> Vec<&'a str> 
 /// The question before ending the sessions `names`, none when there are none. With `hidden`, as
 /// behind the lock screen, it does not say which they are.
 pub fn question(names: &[&str], hidden: bool) -> Option<PromptState> {
+    question_for(names, hidden, "Closing this")
+}
+
+/// The question before restarting into an update, which ends the sessions `names`.
+pub fn update_question(names: &[&str], hidden: bool) -> Option<PromptState> {
+    let mut state = question_for(names, hidden, "Restarting to update")?;
+    state.submit = "Update".to_owned();
+    Some(state)
+}
+
+/// The question, for what `doing` says ends the sessions.
+fn question_for(names: &[&str], hidden: bool, doing: &str) -> Option<PromptState> {
     let count = names.len();
     let title = match count {
         0 => return None,
@@ -72,7 +84,7 @@ pub fn question(names: &[&str], hidden: bool) -> Option<PromptState> {
         _ => format!("Disconnect {count} live sessions?"),
     };
     let detail = if hidden {
-        "Closing this ends them.".to_owned()
+        format!("{doing} ends them.")
     } else {
         let mut listed: Vec<&str> = names.iter().copied().take(NAMED).collect();
         let more = count.saturating_sub(NAMED);
@@ -91,7 +103,7 @@ pub fn question(names: &[&str], hidden: bool) -> Option<PromptState> {
             format!("{} and {last}", listed.join(", "))
         };
         let verb = if count == 1 { "is" } else { "are" };
-        format!("Closing this disconnects {them}, which {verb} still connected.")
+        format!("{doing} disconnects {them}, which {verb} still connected.")
     };
     let mut state = PromptState::new(title, detail, Vec::new());
     state.submit = "Disconnect".to_owned();
@@ -251,5 +263,17 @@ mod tests {
         assert_eq!(state.title, "Disconnect 2 live sessions?");
         assert!(!state.detail.contains("secret-host"));
         assert!(!state.title.contains("secret-host"));
+    }
+
+    #[test]
+    fn updating_asks_the_same_question_about_restarting() {
+        let state = update_question(&["web"], false).unwrap();
+        assert_eq!(state.title, "Disconnect 1 live session?");
+        assert_eq!(state.detail, "Restarting to update disconnects web, which is still connected.");
+        assert_eq!(state.submit, "Update");
+        assert_eq!(state.check.as_deref(), Some(DONT_ASK));
+        let hidden = update_question(&["secret-host"], true).unwrap();
+        assert_eq!(hidden.detail, "Restarting to update ends them.");
+        assert!(update_question(&[], false).is_none());
     }
 }

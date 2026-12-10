@@ -25,6 +25,7 @@ mod session_log;
 mod sftp_files;
 mod shell;
 mod store;
+mod update;
 
 use std::time::Instant;
 

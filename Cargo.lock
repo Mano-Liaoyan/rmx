@@ -4403,6 +4403,7 @@ dependencies = [
  "rmx-ui",
  "rmx-vault",
  "rmx-vnc",
+ "serde_json",
  "similar",
  "syntect",
  "tempfile",

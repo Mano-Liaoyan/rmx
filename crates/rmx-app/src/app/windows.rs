@@ -120,6 +120,11 @@ impl Running {
                 }
             }
         }
+        if self.core.restart {
+            // `exiting` saves what every window shows, for the new version to open again.
+            event_loop.exit();
+            return;
+        }
         self.close_finished(event_loop);
     }
 
@@ -376,6 +381,7 @@ impl Running {
             },
             VaultEvent::Settings(mut draft) => {
                 draft.confirm_close = self.core.confirm_close;
+                draft.check_updates = self.core.check_updates;
                 if let Some(at) = self.at_active() {
                     at.win.shell.settings.open(*draft);
                 }

@@ -2,6 +2,10 @@ name: Release
 
 # A `v*` tag builds the installers and attaches them to that tag's release, making the release if
 # there is none yet. Run by hand, it only builds them, as artifacts of the run.
+#
+# The tag is stamped into the binaries as RMX_RELEASE_TAG, which turns on their updater: they look
+# for a newer release and install it from the files attached here. A run by hand stamps nothing,
+# so what it builds never looks.
 on:
   push:
     tags: ["v*"]
@@ -38,6 +42,8 @@ jobs:
         run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: ${{ matrix.run }}
+        env:
+          RMX_RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
@@ -46,6 +52,8 @@ jobs:
             target/dist/*.rpm
             target/dist/*.dmg
             target/dist/*.msi
+            target/dist/*.exe
+            target/dist/*-x86_64-linux
           if-no-files-found: error
 
   publish:

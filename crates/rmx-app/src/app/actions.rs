@@ -21,6 +21,7 @@ impl At<'_> {
                     | UiAction::WindowToggleMaximize
                     | UiAction::WindowClose
                     | UiAction::WindowDrag
+                    | UiAction::UpdateInstall
                     | UiAction::VaultUnlock { .. }
                     | UiAction::VaultCreate { .. }
                     | UiAction::VaultJoin { .. }
@@ -394,11 +395,14 @@ impl At<'_> {
             UiAction::ToggleTheme => self.perform(Action::ToggleTheme),
             UiAction::SettingsSave(draft) => {
                 self.set_confirm_close(draft.confirm_close);
+                self.set_check_updates(draft.check_updates);
                 self.core.ops.push(Op::SetTheme(draft.theme));
                 self.core.vault.send(Request::SaveSettings(draft));
             },
             UiAction::SettingsCancel => (),
             UiAction::SyncNow => self.perform(Action::SyncNow),
+            UiAction::UpdateCheck => self.core.updater.check_now(),
+            UiAction::UpdateInstall => self.update_asking(),
             UiAction::ImportSshConfig => self.core.vault.send(Request::ImportSshConfig),
             UiAction::ImportRdpAsk => self.ask_rdp_files(),
             UiAction::ImportConfirm { group, include } => self.confirm_import(&group, &include),
