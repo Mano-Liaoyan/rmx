@@ -301,6 +301,7 @@ where
     S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
 {
     let (stream, security) = handshake::negotiate(stream, &config).await?;
+    let tls = stream.tls_details();
     let Config { password, shared, color_depth, event_capacity, input_capacity, .. } = config;
     let format = color_depth.pixel_format();
     let mut connector = VncConnector::new(SyncStream(Mutex::new(stream)))
@@ -327,7 +328,7 @@ where
     let (events_tx, events) = mpsc::channel(event_capacity.max(1));
     let (input, input_rx) = mpsc::channel(input_capacity.max(1));
     tokio::spawn(session::run(client, format, input_rx, events_tx));
-    Ok(Session { display: DisplayHandle { events, input }, security })
+    Ok(Session { display: DisplayHandle { events, input, tls }, security })
 }
 
 /// Lets a `Send`-only stream satisfy the `Sync` bound `VncConnector` puts on its stream.

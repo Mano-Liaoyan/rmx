@@ -107,6 +107,38 @@ impl At<'_> {
         items
     }
 
+    /// What the tool `menu` in the bar of `pane` offers.
+    pub(super) fn tool_menu(&self, pane: PaneId, menu: ToolMenu) -> Vec<MenuItem> {
+        let id = rmx_ui::PaneId(pane);
+        let Some(display) = self.pane(pane).and_then(|found| found.content.display()) else {
+            return Vec::new();
+        };
+        match menu {
+            ToolMenu::Scale => {
+                let now = display.desktop_scale();
+                [DesktopScale::ResizeToPane, DesktopScale::Fit, DesktopScale::Native]
+                    .into_iter()
+                    .filter(|&choice| choice != DesktopScale::ResizeToPane || display.can_resize())
+                    .map(|choice| {
+                        let glyph = if choice == now { icons::CHECK } else { choice.glyph() };
+                        menu_item(glyph, choice.label(), UiAction::PaneScaleTo(id, choice), false)
+                    })
+                    .collect()
+            },
+            ToolMenu::SendKeys => KeyCombo::ALL
+                .into_iter()
+                .map(|combo| MenuItem::Action {
+                    glyph: None,
+                    label: combo.label().to_owned(),
+                    // The one with a shortcut of its own, as this machine keeps Ctrl+Alt+Del.
+                    shortcut: (combo == KeyCombo::CtrlAltDel).then(|| "Ctrl+Alt+End".to_owned()),
+                    action: UiAction::PaneSendKeys(id, combo),
+                    danger: false,
+                })
+                .collect(),
+        }
+    }
+
     /// What can be done about the session of `pane`.
     pub(super) fn session_items(&self, pane: PaneId, items: &mut Vec<MenuItem>) {
         let id = rmx_ui::PaneId(pane);

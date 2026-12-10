@@ -21,6 +21,8 @@ mod pane;
 mod rdp_file;
 mod rdp_options;
 mod remote;
+mod security;
+mod server_stats;
 mod session_log;
 mod sftp_files;
 mod shell;

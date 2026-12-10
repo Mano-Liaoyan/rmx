@@ -199,9 +199,30 @@ impl At<'_> {
 
     /// Send Ctrl+Alt+Del to the desktop of `id`.
     pub(super) fn salute(&mut self, id: PaneId) {
+        self.send_keys(id, KeyCombo::CtrlAltDel);
+    }
+
+    /// Press and release `combo` on the desktop of `id`.
+    pub(super) fn send_keys(&mut self, id: PaneId, combo: KeyCombo) {
         if let Some(display) = self.pane_mut(id).and_then(|pane| pane.content.display_mut()) {
-            display.ctrl_alt_del();
+            display.send_keys(combo);
         }
+    }
+
+    /// Show the desktop of `id` as `choice` says from now on.
+    pub(super) fn scale_to(&mut self, id: PaneId, choice: DesktopScale) {
+        let rect = self.win.rects.iter().find(|r| r.0 == id).map(|&(_, rect)| rect);
+        let area = rect.map(|rect| self.terminal_rect(rect));
+        if let Some(pane) = self.pane_mut(id)
+            && let Some(display) = pane.content.display_mut()
+        {
+            display.set_desktop_scale(choice);
+            if let Some(area) = area {
+                display.pane_resized(area.w as u32, area.h as u32, Instant::now());
+            }
+            pane.dirty = true;
+        }
+        self.redraw_all();
     }
 
     /// Show the desktop of `id` the other way.

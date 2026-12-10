@@ -75,6 +75,27 @@ pub(crate) struct Handoff<S> {
     swallow: usize,
 }
 
+impl<S> Transport<S> {
+    /// What TLS settled on, for a stream that has it.
+    pub(crate) fn tls_details(&self) -> Option<rmx_display::TlsDetails> {
+        let Self::Tls(stream) = self else { return None };
+        let connection = stream.get_ref().1;
+        let der = connection.peer_certificates()?.first()?;
+        Some(rmx_display::TlsDetails::of(
+            connection.protocol_version(),
+            connection.negotiated_cipher_suite().map(|suite| suite.suite()),
+            crate::tls::fingerprint(der.as_ref()),
+        ))
+    }
+}
+
+impl<S> Handoff<Transport<S>> {
+    /// What TLS settled on underneath, for a session that has it.
+    pub(crate) fn tls_details(&self) -> Option<rmx_display::TlsDetails> {
+        self.inner.tls_details()
+    }
+}
+
 impl<S> Handoff<S> {
     /// For a handshake done up to ClientInit: RFB 3.3 with no security, which has no
     /// SecurityResult. Only the 12 bytes of the client's version are answered.

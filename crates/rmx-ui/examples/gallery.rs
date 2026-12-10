@@ -26,12 +26,12 @@ use glutin::display::{Display, DisplayApiPreference, GlDisplay};
 use glutin::surface::{GlSurface, Surface, SurfaceAttributesBuilder, WindowSurface};
 use rmx_ui::theme::{self, CONTROL_HEIGHT, PANE_BAR_HEIGHT, SIDEBAR_WIDTH, STRIP_HEIGHT};
 use rmx_ui::widgets::{
-    ButtonKind, ContextMenu, HostKeyStatus, HostKeyView, InputOptions, MenuItem,
-    NewConnectionState, NodeKind, PaneBarView, PaneStatus, QuickItem, QuickOpenState, Reveal,
-    SessionDot, TabStripState, TabView, TitleBarView, TreeModel, TreeNode, TreeState, UpdateButton,
-    VaultState, VaultView, button, button_full, context_menu, host_key_body, host_key_dialog,
-    icon_button, new_connection_body, new_connection_dialog, pane_bar, quick_open, quick_open_body,
-    segmented, sidebar, text_input, title_bar, vault_unlock,
+    ButtonKind, ContextMenu, Detail, HostKeyStatus, HostKeyView, InputOptions, MenuItem,
+    NewConnectionState, NodeKind, PaneBarView, PaneSecurity, PaneStats, PaneStatus, QuickItem,
+    QuickOpenState, Reveal, SessionDot, TabStripState, TabView, TitleBarView, TreeModel, TreeNode,
+    TreeState, UpdateButton, VaultState, VaultView, button, button_full, context_menu,
+    host_key_body, host_key_dialog, icon_button, new_connection_body, new_connection_dialog,
+    pane_bar, quick_open, quick_open_body, segmented, sidebar, text_input, title_bar, vault_unlock,
 };
 use rmx_ui::{Chrome, NodeId, PaneId, Protocol, TabId, ThemeMode, UiAction, icons};
 use winit::application::ApplicationHandler;
@@ -266,6 +266,23 @@ impl Gallery {
         let pane = Rect::from_min_max(pos2(SIDEBAR_WIDTH, STRIP_HEIGHT), screen.max);
         ui.painter().rect_filled(pane, 0., p.background);
         let top = Rect::from_min_max(pane.min, pos2(pane.right(), pane.top() + PANE_BAR_HEIGHT));
+        const GIB: u64 = 1 << 30;
+        let stats = PaneStats {
+            cpu: Some(0.03),
+            cores: Some(8),
+            memory: Some((5 * GIB, 16 * GIB)),
+            disk: Some((262 * GIB, 1008 * GIB)),
+            network: Some((9600., 3700.)),
+            latency: Some(std::time::Duration::from_millis(16)),
+        };
+        let security = PaneSecurity {
+            encrypted: true,
+            trusted: true,
+            detail: Detail::new("Encrypted with SSH")
+                .row("Host key", "ssh-ed25519 SHA256:4bK3...")
+                .row("Recognised", "Saved in the vault")
+                .row("Cipher", "chacha20-poly1305@openssh.com"),
+        };
         let bar = PaneBarView {
             pane: PaneId(1),
             status: PaneStatus::Connected,
@@ -276,7 +293,9 @@ impl Gallery {
             zoomed: false,
             files: true,
             broadcast: Some(false),
-            unencrypted: false,
+            security: Some(&security),
+            facts: &stats.facts(),
+            tools: &[],
         };
         let action = pane_bar(ui, top, &bar, &mut self.bar_reveal, std::time::Instant::now());
         self.note(action);

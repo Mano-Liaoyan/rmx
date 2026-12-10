@@ -6,10 +6,16 @@
 //! (`simple-icons/icons/rustdesk.svg`, CC0-1.0), added to the subset afterwards as a glyph
 //! fitted to the same 2-to-22 box of the 24-unit grid. A new subset has to add it again.
 
+/// Lucide `activity`.
+pub const ACTIVITY: char = '\u{E038}';
+/// Lucide `arrow-down`.
+pub const ARROW_DOWN: char = '\u{E042}';
 /// Lucide `arrow-left`.
 pub const ARROW_LEFT: char = '\u{E048}';
 /// Lucide `arrow-right`.
 pub const ARROW_RIGHT: char = '\u{E049}';
+/// Lucide `arrow-up`.
+pub const ARROW_UP: char = '\u{E04A}';
 /// Lucide `cable`.
 pub const CABLE: char = '\u{E4E3}';
 /// Lucide `check`.
@@ -28,6 +34,8 @@ pub const COLUMNS_2: char = '\u{E098}';
 pub const COPY: char = '\u{E09E}';
 /// Lucide `corner-down-left`.
 pub const CORNER_DOWN_LEFT: char = '\u{E0A1}';
+/// Lucide `cpu`.
+pub const CPU: char = '\u{E0A9}';
 /// Lucide `ellipsis`.
 pub const ELLIPSIS: char = '\u{E0B6}';
 /// Lucide `eye`.
@@ -40,6 +48,8 @@ pub const FOLDER: char = '\u{E0D7}';
 pub const FOLDER_OPEN: char = '\u{E247}';
 /// Lucide `folder-sync`.
 pub const FOLDER_SYNC: char = '\u{E4C9}';
+/// Lucide `hard-drive`.
+pub const HARD_DRIVE: char = '\u{E0ED}';
 /// Lucide `hard-drive-upload`.
 pub const HARD_DRIVE_UPLOAD: char = '\u{E4E6}';
 /// Lucide `key-round`.
@@ -48,6 +58,10 @@ pub const KEY_ROUND: char = '\u{E4A3}';
 pub const LOADER_CIRCLE: char = '\u{E10A}';
 /// Lucide `lock`.
 pub const LOCK: char = '\u{E10B}';
+/// Lucide `lock-open`.
+pub const LOCK_OPEN: char = '\u{E10C}';
+/// Lucide `memory-stick`.
+pub const MEMORY_STICK: char = '\u{E445}';
 /// Lucide `minus`.
 pub const MINUS: char = '\u{E11C}';
 /// Lucide `monitor`.

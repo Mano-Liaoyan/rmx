@@ -15,6 +15,7 @@ use tokio::sync::{Mutex, mpsc, watch};
 
 use crate::auth::{AuthMethod, Authenticator, Prompter};
 use crate::error::{DisconnectReason, Error};
+use crate::exec::{self, ExecOutput};
 use crate::host_key::{HostKeyCheck, HostKeyDecision, HostKeyRejection, HostKeyVerifier};
 use crate::shell::{self, ShellOptions, ShellReader, ShellWriter};
 use crate::stream::SshStream;
@@ -44,6 +45,21 @@ impl HostConfig {
         self.port = port;
         self
     }
+}
+
+/// What a connection is encrypted with, from [`SshClient::security`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SshSecurity {
+    /// The key exchange, as `curve25519-sha256`.
+    pub kex: String,
+    /// The cipher, as `chacha20-poly1305@openssh.com`.
+    pub cipher: String,
+    /// The MAC, or `none` for a cipher that authenticates what it encrypts.
+    pub mac: String,
+    /// The kind of host key the server proved it holds, as `ssh-ed25519`.
+    pub host_key_algorithm: String,
+    /// That key's SHA-256 fingerprint.
+    pub host_key_fingerprint: String,
 }
 
 /// Tuning for a connection. [`Default`] suits an interactive session.
@@ -214,6 +230,7 @@ where
         requested: AtomicBool::new(false),
         awaiting_decision: AtomicBool::new(false),
         routes: Mutex::new(HashMap::new()),
+        security: std::sync::Mutex::new(None),
     });
     let handler = ClientHandler {
         shared: Arc::clone(&shared),
@@ -280,6 +297,8 @@ pub(crate) struct Shared {
     requested: AtomicBool,
     awaiting_decision: AtomicBool,
     pub routes: Routes,
+    /// What the last key exchange settled on.
+    security: std::sync::Mutex<Option<SshSecurity>>,
 }
 
 impl Shared {
@@ -384,6 +403,29 @@ impl Handler for ClientHandler {
         }
     }
 
+    async fn kex_done(
+        &mut self,
+        _shared_secret: Option<&[u8]>,
+        names: &russh::Names,
+        _session: &mut Session,
+    ) -> Result<(), Error> {
+        let fingerprint = self
+            .accepted
+            .as_ref()
+            .map(|key| HostKeyCheck { host: &self.host, port: self.port, key }.fingerprint());
+        let security = SshSecurity {
+            kex: names.kex.as_ref().to_owned(),
+            cipher: names.cipher.as_ref().to_owned(),
+            mac: names.client_mac.as_ref().to_owned(),
+            host_key_algorithm: names.key.as_str().to_owned(),
+            host_key_fingerprint: fingerprint.unwrap_or_default(),
+        };
+        if let Ok(mut slot) = self.shared.security.lock() {
+            *slot = Some(security);
+        }
+        Ok(())
+    }
+
     async fn server_channel_open_forwarded_tcpip(
         &mut self,
         channel: Channel<Msg>,
@@ -475,6 +517,11 @@ impl SshClient {
         &self.inner.user
     }
 
+    /// What the connection is encrypted with, as the last key exchange settled it.
+    pub fn security(&self) -> Option<SshSecurity> {
+        self.inner.shared.security.lock().ok()?.clone()
+    }
+
     /// The jump host this connection runs through, if any. Its own
     /// `jump_host` gives the hop before that.
     pub fn jump_host(&self) -> Option<&SshClient> {
@@ -491,6 +538,17 @@ impl SshClient {
         options: &ShellOptions,
     ) -> Result<(ShellReader, ShellWriter), Error> {
         shell::open(self, options).await
+    }
+
+    /// Runs `command` as the server's shell would, without a PTY, and waits for it to end.
+    /// Standard output is kept up to `limit` bytes; the rest, and standard error, are read and
+    /// dropped. Bound how long it may take with a timeout around the call.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::RequestDenied`] if the server refuses to run commands.
+    pub async fn exec(&self, command: &str, limit: usize) -> Result<ExecOutput, Error> {
+        exec::exec(self, command, limit).await
     }
 
     /// Opens a tunnel to `host:port` as seen from the server.

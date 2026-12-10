@@ -26,7 +26,7 @@ use ironrdp_tokio::bytes::BytesMut;
 use ironrdp_tokio::{
     MovableTokioFramed, NetworkClient, connect_begin, connect_finalize, mark_as_upgraded,
 };
-use rmx_display::{CursorImage, DisplayEvent, DisplayHandle, InputEvent, RemoteCursor};
+use rmx_display::{CursorImage, DisplayEvent, DisplayHandle, InputEvent, RemoteCursor, TlsDetails};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _, ReadHalf, WriteHalf};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep_until, timeout};
@@ -62,7 +62,7 @@ pub(crate) async fn run<S>(
         }
         () = ready.closed() => return,
     };
-    let (result, framed) = match established {
+    let (result, framed, details) = match established {
         Ok(established) => established,
         Err(error) => {
             let _ = ready.send(Err(error));
@@ -72,7 +72,8 @@ pub(crate) async fn run<S>(
 
     let (events_tx, events_rx) = mpsc::channel(event_capacity);
     let (input_tx, input_rx) = mpsc::channel(INPUT_QUEUE);
-    if ready.send(Ok(DisplayHandle { events: events_rx, input: input_tx })).is_err() {
+    let handle = DisplayHandle { events: events_rx, input: input_tx, tls: Some(details) };
+    if ready.send(Ok(handle)).is_err() {
         return;
     }
 
@@ -99,7 +100,7 @@ async fn handshake<S>(
     stream: S,
     config: RdpConfig,
     channels: &channels::Active,
-) -> Result<(ConnectionResult, MovableTokioFramed<TlsStream<S>>), RdpError>
+) -> Result<(ConnectionResult, MovableTokioFramed<TlsStream<S>>, TlsDetails), RdpError>
 where
     S: AsyncRead + AsyncWrite + Send + Unpin,
 {
@@ -111,7 +112,7 @@ where
         connect_begin(&mut framed, &mut connector).await.map_err(handshake_error)?;
 
     let (stream, leftover) = framed.into_inner();
-    let tls::Upgraded { stream, server_public_key } =
+    let tls::Upgraded { stream, server_public_key, details } =
         tls::upgrade(stream, &server_name, &config.certificate).await?;
     let upgraded = mark_as_upgraded(should_upgrade, &mut connector);
 
@@ -129,7 +130,7 @@ where
     .map_err(handshake_error)?;
 
     match outcome {
-        ConnectionOutcome::Connected(result) => Ok((result, framed)),
+        ConnectionOutcome::Connected(result) => Ok((result, framed, details)),
         ConnectionOutcome::Redirected(_) => Err(RdpError::Redirected),
     }
 }

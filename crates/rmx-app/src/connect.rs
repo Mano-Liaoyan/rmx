@@ -4,8 +4,9 @@
 use rmx_serial::serial::{self, SerialConfig, SerialError};
 use rmx_serial::telnet::{self, TelnetOptions};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -31,8 +32,8 @@ use rmx_transfer::{
 };
 use rmx_ui::Protocol;
 use rmx_ui::widgets::{
-    HostKeyStatus, PromptField, RdpQuality, RdpSecurity, ScaleChoice, SessionLogging, VncColors,
-    is_rustdesk_address,
+    HostKeyStatus, PaneSecurity, PaneStats, PromptField, RdpQuality, RdpSecurity, ScaleChoice,
+    SessionLogging, VncColors, is_rustdesk_address,
 };
 use rmx_vault::{KnownHost, Tunnel};
 use tokio::net::TcpStream;
@@ -44,6 +45,8 @@ use crate::app::AppEvent;
 use crate::background::off_main;
 use crate::files::FilesLink;
 use crate::remote::{DisplayKind, DisplayLink, Inbox, Incoming};
+use crate::security::{self, Recognised, Recognitions};
+use crate::server_stats;
 use crate::store::{KeyHold, Request, VaultHandle};
 
 /// How long a sync waits for an answer about a host key, holding up the vault meanwhile.
@@ -142,6 +145,10 @@ pub enum LinkEvent {
     Forwards(u32, Vec<String>),
     /// The session about to be ready crosses the network unencrypted.
     Unencrypted,
+    /// How the server is doing now, or `None` once it is no longer being measured.
+    Stats(Option<PaneStats>),
+    /// What the session is encrypted with, and how its server was recognised.
+    Security(PaneSecurity),
 }
 
 /// How a pane reaches the main thread.
@@ -150,6 +157,8 @@ struct Reporter {
     proxy: EventLoopProxy<AppEvent>,
     pane: PaneId,
     generation: u64,
+    /// How each server on the way was recognised, for the lock in the pane's bar.
+    recognitions: Recognitions,
 }
 
 impl Reporter {
@@ -237,6 +246,8 @@ pub struct UiVerifier {
     pub keys: KnownKeys,
     /// Whether anyone is there to ask.
     pub interactive: bool,
+    /// Where to note how each host was recognised, for a pane's bar.
+    pub recognitions: Option<Recognitions>,
 }
 
 /// `(algorithm, base64 key)` of `key`, as `known_hosts` has them.
@@ -288,7 +299,13 @@ impl HostKeyVerifier for UiVerifier {
             Ok(known) => known,
             Err(err) => return failed(err),
         };
+        let note = |how| {
+            if let Some(recognitions) = &self.recognitions {
+                recognitions.note(check.host, check.port, how);
+            }
+        };
         if known.iter().any(|row| row.key_type == algorithm && row.public_key == base64) {
+            note(Recognised::Saved);
             return HostKeyDecision::Accept;
         }
 
@@ -329,9 +346,13 @@ impl HostKeyVerifier for UiVerifier {
             },
         };
         match answer {
-            Some(HostKeyAnswer::Once) => HostKeyDecision::Accept,
+            Some(HostKeyAnswer::Once) => {
+                note(Recognised::Once);
+                HostKeyDecision::Accept
+            },
             Some(HostKeyAnswer::Always) => {
                 self.trust(KnownHost::new(check.host, check.port, &algorithm, &base64));
+                note(Recognised::SavedNow);
                 HostKeyDecision::Accept
             },
             Some(HostKeyAnswer::Reject) | None => HostKeyDecision::Reject(match rejection {
@@ -466,6 +487,8 @@ pub struct ConnectRequest {
     pub sink: Arc<dyn Sink>,
     pub runtime: Handle,
     pub cancel: oneshot::Receiver<()>,
+    /// Whether to measure how an SSH server is doing, as the setting says now.
+    pub stats: Arc<AtomicBool>,
 }
 
 /// Connect, hand the pane what it shows, and keep the connection until told or the server ends it.
@@ -484,8 +507,10 @@ pub async fn run(request: ConnectRequest) {
         sink,
         runtime,
         mut cancel,
+        stats,
     } = request;
-    let reporter = Reporter { proxy: proxy.clone(), pane, generation };
+    let reporter =
+        Reporter { proxy: proxy.clone(), pane, generation, recognitions: Recognitions::default() };
 
     let (reply, answer) = oneshot::channel();
     vault.send(source.plan_request(reply));
@@ -507,7 +532,7 @@ pub async fn run(request: ConnectRequest) {
         match (plan.protocol, goal) {
             (Protocol::Ssh, Goal::Session) => {
                 let shell = ShellSpec { size, theme, sink, runtime };
-                run_shell(&reporter, plan, shell, vault, &mut cancel).await
+                run_shell(&reporter, plan, shell, vault, &stats, &mut cancel).await
             },
             (Protocol::Ssh | Protocol::Sftp, goal) => {
                 let directory = match goal {
@@ -550,6 +575,7 @@ fn ssh_config(
             pane: Some(reporter.pane),
             keys: KnownKeys::Vault(vault),
             interactive: true,
+            recognitions: Some(reporter.recognitions.clone()),
         }),
         prompter: Arc::new(UiPrompter { proxy: reporter.proxy.clone(), pane: Some(reporter.pane) }),
         options: ConnectOptions::default(),
@@ -574,6 +600,19 @@ async fn connect_ssh(
         .map_err(|err| err.to_string())
 }
 
+/// Tell the pane what its SSH connection is encrypted with, and how each hop was recognised.
+fn report_ssh_security(reporter: &Reporter, client: &SshClient) {
+    let mut jumps = Vec::new();
+    let mut hop = client.jump_host();
+    while let Some(via) = hop {
+        jumps.insert(0, format!("{}@{}:{}", via.user(), via.host(), via.port()));
+        hop = via.jump_host();
+    }
+    if let Some(security) = security::ssh(client, &reporter.recognitions, &jumps) {
+        reporter.send(LinkEvent::Security(security));
+    }
+}
+
 /// What opening a terminal takes.
 struct ShellSpec {
     size: SizeInfo,
@@ -587,6 +626,7 @@ async fn run_shell(
     plan: ConnectPlan,
     shell: ShellSpec,
     vault: VaultHandle,
+    stats: &AtomicBool,
     cancel: &mut oneshot::Receiver<()>,
 ) -> Result<(), String> {
     let ConnectPlan { target, jumps, tunnels, holds, .. } = plan;
@@ -594,6 +634,7 @@ async fn run_shell(
     let target = target.ok_or("this connection has no SSH details")?;
     let setup = async {
         let client = connect_ssh(reporter, target, jumps, vault).await?;
+        report_ssh_security(reporter, &client);
         drop(holds);
         reporter.send(LinkEvent::Stage("Opening a shell".to_owned()));
         let (columns, lines) = (size.columns_count() as u32, size.lines_count() as u32);
@@ -632,11 +673,47 @@ async fn run_shell(
     tokio::select! {
         _ = &mut *cancel => client.disconnect().await,
         _ = client.closed() => (),
+        () = measure_server(reporter, &client, stats) => (),
     }
     for forward in forwards {
         let _ = forward.close().await;
     }
     Ok(())
+}
+
+/// Report how the server is doing every few seconds, while the setting says to, until the
+/// connection ends. A server that will not run commands is not asked again.
+async fn measure_server(reporter: &Reporter, client: &SshClient, wanted: &AtomicBool) {
+    let mut ticks = tokio::time::interval(server_stats::EVERY);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut monitor = server_stats::Monitor::default();
+    let mut shown = false;
+    loop {
+        ticks.tick().await;
+        if !wanted.load(Ordering::Relaxed) {
+            if shown {
+                reporter.send(LinkEvent::Stats(None));
+                monitor = server_stats::Monitor::default();
+                shown = false;
+            }
+            continue;
+        }
+        let exec = client.exec(server_stats::SCRIPT, server_stats::LIMIT);
+        match tokio::time::timeout(server_stats::TIMEOUT, exec).await {
+            Ok(Ok(output)) => {
+                let reading = server_stats::parse(&String::from_utf8_lossy(&output.stdout));
+                let stats = monitor.update(Instant::now(), reading, output.open);
+                reporter.send(LinkEvent::Stats(Some(stats)));
+                shown = true;
+            },
+            Ok(Err(rmx_ssh::Error::RequestDenied(_))) => {
+                log::info!("The server will not run commands, so it is not measured");
+                return std::future::pending().await;
+            },
+            // The connection is ending, or slow: the next tick tries again.
+            Ok(Err(_)) | Err(_) => (),
+        }
+    }
 }
 
 /// Browse files over SFTP, on a connection of its own. A big transfer stops a connection's other
@@ -653,6 +730,7 @@ async fn run_sftp(
     let title = target.host.clone();
     let setup = async {
         let client = connect_ssh(reporter, target, jumps, vault).await?;
+        report_ssh_security(reporter, &client);
         drop(holds);
         reporter.send(LinkEvent::Stage("Starting SFTP".to_owned()));
         let stream = client.open_sftp().await.map_err(|err| err.to_string())?;
@@ -947,6 +1025,14 @@ async fn run_telnet(
     let reader = Stoppable { inner: reader, stop };
     let terminal = Terminal::connect(reporter.pane, size, reader, writer, &runtime, theme, sink)
         .map_err(|err| err.to_string())?;
+    reporter.send(LinkEvent::Security(match &tunnel {
+        Some(via) => security::tunnelled(
+            "Telnet",
+            &format!("{}:{}", via.host(), via.port()),
+            reporter.recognitions.of(via.host(), via.port()),
+        ),
+        None => security::unencrypted("Telnet has no encryption of its own"),
+    }));
     reporter.send(LinkEvent::Ready(Ready::Terminal(Box::new(terminal))));
 
     let _ = (&mut *cancel).await;
@@ -1059,7 +1145,7 @@ async fn pump_display(
     tunnel: Option<SshClient>,
     cancel: &mut oneshot::Receiver<()>,
 ) {
-    let DisplayHandle { mut events, input } = handle;
+    let DisplayHandle { mut events, input, .. } = handle;
     let inbox = Arc::new(Inbox::default());
     let (pane, generation) = (reporter.pane, reporter.generation);
     let link = DisplayLink { kind, input: input.clone(), inbox: inbox.clone(), scale, follow_size };
@@ -1164,6 +1250,29 @@ async fn run_vnc(
                     if !session.security.encrypted() && tunnel.is_none() {
                         reporter.send(LinkEvent::Unencrypted);
                     }
+                    let login = match session.security {
+                        rmx_vnc::Security::X509Vnc => Some("VNC password, inside TLS"),
+                        rmx_vnc::Security::X509Plain => Some("User name and password, inside TLS"),
+                        rmx_vnc::Security::X509None => Some("None"),
+                        rmx_vnc::Security::None | rmx_vnc::Security::VncAuth => None,
+                    };
+                    let recognised = reporter.recognitions.of(&host, port);
+                    let through = tunnel.as_ref().map(|via| (via.host().to_owned(), via.port()));
+                    let label = through.as_ref().map(|(host, port)| format!("{host}:{port}"));
+                    let security = match (&session.display.tls, &through) {
+                        (Some(tls), _) => {
+                            security::tls("VeNCrypt", tls, recognised, login, label.as_deref())
+                        },
+                        (None, Some((host, port))) => security::tunnelled(
+                            "VNC",
+                            label.as_deref().unwrap_or_default(),
+                            reporter.recognitions.of(host, *port),
+                        ),
+                        (None, None) => {
+                            security::unencrypted("The server offers no TLS (VeNCrypt)")
+                        },
+                    };
+                    reporter.send(LinkEvent::Security(security));
                     return Ok::<_, String>((session.display, tunnel));
                 },
                 Err(
@@ -1240,10 +1349,13 @@ async fn judge_certificates<P: CertificateQuestion>(
         let (sha256, answer) = prompt.into_parts();
         let known = known_keys(&vault, &host, port, pin_type).await;
         if known.iter().any(|pin| pin == &hex(&sha256)) {
+            reporter.recognitions.note(&host, port, Recognised::Saved);
             let _ = answer.send(true);
             continue;
         }
         let trusted = ask_certificate(&reporter, &vault, pin_type, &host, port, &sha256).await;
+        let how = if trusted == Some(true) { Recognised::SavedNow } else { Recognised::Once };
+        reporter.recognitions.note(&host, port, how);
         let _ = answer.send(trusted.is_some());
     }
 }
@@ -1332,7 +1444,21 @@ async fn run_rdp(
                 () = &mut judge => connect.await,
             };
             match result {
-                Ok(handle) => return Ok::<_, String>((handle, tunnel)),
+                Ok(handle) => {
+                    if let Some(tls) = &handle.tls {
+                        let recognised = reporter.recognitions.of(&host, port);
+                        let through =
+                            tunnel.as_ref().map(|via| format!("{}:{}", via.host(), via.port()));
+                        let login = match security {
+                            Security::Nla => Some("Network Level Authentication"),
+                            Security::Tls => Some("At the Windows sign-in screen"),
+                            Security::NlaOrTls => None,
+                        };
+                        let pane = security::tls("RDP", tls, recognised, login, through.as_deref());
+                        reporter.send(LinkEvent::Security(pane));
+                    }
+                    return Ok::<_, String>((handle, tunnel));
+                },
                 Err(RdpError::Handshake(message))
                     if password.is_some() && is_auth_failure(&message) =>
                 {
@@ -1444,16 +1570,23 @@ async fn run_rustdesk(
             let (title, label) = match rmx_rustdesk::connect(&dialer, config).await {
                 Ok(session) => {
                     match session.identity {
-                        rmx_rustdesk::Identity::Verified => {},
+                        rmx_rustdesk::Identity::Verified => {
+                            reporter.send(LinkEvent::Security(security::rustdesk(true)));
+                        },
                         rmx_rustdesk::Identity::Unverified => {
                             log::warn!(
                                 "the RustDesk peer at {host} is encrypted but its identity was not checked"
-                            )
+                            );
+                            reporter.send(LinkEvent::Security(security::rustdesk(false)));
                         },
                         rmx_rustdesk::Identity::Unencrypted => {
                             log::warn!(
                                 "the RustDesk session with {host} is not encrypted, as RustDesk serves direct connections"
-                            )
+                            );
+                            reporter.send(LinkEvent::Unencrypted);
+                            reporter.send(LinkEvent::Security(security::unencrypted(
+                                "RustDesk serves connections made straight to an address unencrypted",
+                            )));
                         },
                     }
                     return Ok::<_, String>((session.display, tunnel));
@@ -1536,7 +1669,7 @@ pub fn sync_verifier(
 ) -> (Arc<UiVerifier>, Arc<Mutex<Vec<KnownHost>>>) {
     let trusted: Arc<Mutex<Vec<KnownHost>>> = Arc::default();
     let keys = KnownKeys::Snapshot { known, trusted: trusted.clone() };
-    (Arc::new(UiVerifier { proxy, pane: None, keys, interactive }), trusted)
+    (Arc::new(UiVerifier { proxy, pane: None, keys, interactive, recognitions: None }), trusted)
 }
 
 #[cfg(test)]

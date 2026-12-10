@@ -382,6 +382,13 @@ impl At<'_> {
             UiAction::PaneFocus(rmx_ui::PaneId(pane)) => self.focus_pane(pane),
             UiAction::PaneCtrlAltDel(rmx_ui::PaneId(pane)) => self.salute(pane),
             UiAction::PaneToggleScale(rmx_ui::PaneId(pane)) => self.toggle_scale(pane),
+            UiAction::PaneToolMenu { id: rmx_ui::PaneId(pane), menu, pos } => {
+                self.focus_pane(pane);
+                let items = self.tool_menu(pane, menu);
+                self.win.shell.open_menu(pos, items);
+            },
+            UiAction::PaneScaleTo(rmx_ui::PaneId(pane), choice) => self.scale_to(pane, choice),
+            UiAction::PaneSendKeys(rmx_ui::PaneId(pane), combo) => self.send_keys(pane, combo),
             UiAction::PaneOpenFiles(rmx_ui::PaneId(pane)) => self.open_files_here(pane),
             UiAction::PaneBroadcast(rmx_ui::PaneId(pane)) => self.toggle_broadcast(pane),
             UiAction::Files(rmx_ui::PaneId(pane), action) => self.files_action(pane, action),
@@ -396,6 +403,7 @@ impl At<'_> {
             UiAction::SettingsSave(draft) => {
                 self.set_confirm_close(draft.confirm_close);
                 self.set_check_updates(draft.check_updates);
+                self.set_server_stats(draft.server_stats);
                 self.core.ops.push(Op::SetTheme(draft.theme));
                 self.core.vault.send(Request::SaveSettings(draft));
             },

@@ -18,6 +18,7 @@
 //! * [`SshClient::open_direct_tcpip`] and [`SshClient::open_sftp`] return an
 //!   [`SshStream`] implementing `AsyncRead + AsyncWrite`, which is how other
 //!   protocols are tunnelled.
+//! * [`SshClient::exec`] runs a command and collects what it prints.
 //! * [`SshClient::forward_local`], [`SshClient::forward_remote`] and
 //!   [`SshClient::forward_dynamic`] start port forwards.
 //! * [`SshClient::closed`] reports why the connection ended.
@@ -43,6 +44,7 @@
 mod auth;
 mod client;
 mod error;
+mod exec;
 mod forward;
 mod host_key;
 mod known_hosts;
@@ -55,8 +57,9 @@ mod stream;
 pub use auth::{
     AuthMethod, KeyboardChallenge, KeyboardPrompt, NoPrompter, PromptContext, Prompter,
 };
-pub use client::{ConnectConfig, ConnectOptions, HostConfig, SshClient, connect};
+pub use client::{ConnectConfig, ConnectOptions, HostConfig, SshClient, SshSecurity, connect};
 pub use error::{AuthAttempt, AuthFailure, DisconnectReason, Error};
+pub use exec::ExecOutput;
 pub use forward::PortForward;
 pub use host_key::{HostKeyCheck, HostKeyDecision, HostKeyRejection, HostKeyVerifier};
 pub use known_hosts::{KnownHosts, KnownHostsStatus, KnownHostsVerifier, UnknownHostPolicy};

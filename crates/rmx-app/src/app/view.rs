@@ -147,6 +147,7 @@ impl At<'_> {
             panels: self.core.ui.panels,
             confirm_close: self.core.confirm_close,
             check_updates: self.core.check_updates,
+            server_stats: self.core.server_stats.load(Ordering::Relaxed),
         }
     }
 

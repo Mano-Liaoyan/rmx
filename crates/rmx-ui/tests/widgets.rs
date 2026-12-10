@@ -9,14 +9,14 @@ use rmx_ui::theme::{self, PANE_BAR_HEIGHT, STRIP_HEIGHT, TREE_ROW_HEIGHT};
 use rmx_ui::virtual_list::{self, window};
 use rmx_ui::widgets::tabs::{TAB_GAP, drop_index, preview_slot, slot_x, tab_width};
 use rmx_ui::widgets::{
-    ConnectionDraft, ImportPreviewState, ImportProblem, ImportRow, InheritedLogin,
-    NewConnectionState, NodeKind, PaneBarView, PaneStatus, Panels, PromptState, QuickItem,
-    QuickOpenState, Reveal, SettingsDraft, SettingsState, SettingsView, SyncDraft, TabStripState,
-    TabView, TitleBarView, TreeModel, TreeNode, TreeState, UpdateButton, UpdatesView,
-    connection_tree, import_preview_dialog, new_connection_dialog, pane_bar, prompt_dialog,
-    quick_open, settings_dialog, tab_strip, title_bar,
+    ConnectionDraft, Detail, ImportPreviewState, ImportProblem, ImportRow, InheritedLogin,
+    NewConnectionState, NodeKind, PaneBarView, PaneSecurity, PaneStats, PaneStatus, PaneTool,
+    Panels, PromptState, QuickItem, QuickOpenState, Reveal, SettingsDraft, SettingsState,
+    SettingsView, SyncDraft, TabStripState, TabView, TitleBarView, TreeModel, TreeNode, TreeState,
+    UpdateButton, UpdatesView, connection_tree, import_preview_dialog, new_connection_dialog,
+    pane_bar, prompt_dialog, quick_open, settings_dialog, tab_strip, title_bar,
 };
-use rmx_ui::{NodeId, PaneId, Protocol, TabId, ThemeMode, UiAction};
+use rmx_ui::{NodeId, PaneId, Protocol, TabId, ThemeMode, ToolMenu, UiAction};
 
 const SCREEN: Rect = Rect { min: Pos2::ZERO, max: Pos2 { x: 1200., y: 800. } };
 
@@ -33,6 +33,49 @@ impl Harness {
         fonts::install(&ctx);
         theme::apply(&ctx, ThemeMode::Dark);
         Self { ctx, time: 0., repaint_delay: Duration::MAX }
+    }
+
+    /// Run one frame with the pointer at `at`, returning every text it paints, tooltips too.
+    fn texts_at(&mut self, at: Pos2, mut draw: impl FnMut(&mut Ui)) -> Vec<String> {
+        fn collect(shape: &egui::Shape, into: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(text) => into.push(text.galley.text().to_owned()),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, into)),
+                _ => (),
+            }
+        }
+        self.time += 1. / 60.;
+        let raw = RawInput {
+            screen_rect: Some(SCREEN),
+            time: Some(self.time),
+            events: vec![Event::PointerMoved(at)],
+            ..RawInput::default()
+        };
+        let mut output = self.ctx.run_ui(raw, |ui| draw(ui));
+        let mut texts = Vec::new();
+        for clipped in std::mem::take(&mut output.shapes) {
+            collect(&clipped.shape, &mut texts);
+        }
+        output.drop_without_applying_deltas();
+        texts
+    }
+
+    /// The cursor a few frames with the pointer at `at` ask for.
+    fn cursor_at(&mut self, at: Pos2, mut draw: impl FnMut(&mut Ui)) -> egui::CursorIcon {
+        let mut icon = egui::CursorIcon::Default;
+        for _ in 0..3 {
+            self.time += 1. / 60.;
+            let raw = RawInput {
+                screen_rect: Some(SCREEN),
+                time: Some(self.time),
+                events: vec![Event::PointerMoved(at)],
+                ..RawInput::default()
+            };
+            let output = self.ctx.run_ui(raw, |ui| draw(ui));
+            icon = output.platform_output.cursor_icon;
+            output.drop_without_applying_deltas();
+        }
+        icon
     }
 
     /// Run one frame with `events`, returning what `draw` last returned.
@@ -543,7 +586,9 @@ fn pane_bar_routes_its_buttons() {
         zoomed: false,
         files: false,
         broadcast: None,
-        unencrypted: false,
+        security: None,
+        facts: &[],
+        tools: &[],
     };
     let mut reveal = Reveal::default();
     let mut draw = |ui: &mut Ui| pane_bar(ui, rect, &view, &mut reveal, std::time::Instant::now());
@@ -577,7 +622,9 @@ fn a_terminal_pane_bar_toggles_broadcast_and_shows_it() {
         zoomed: false,
         files: false,
         broadcast: Some(false),
-        unencrypted: false,
+        security: None,
+        facts: &[],
+        tools: &[],
     };
     let mut reveal = Reveal::default();
     let y = rect.center().y;
@@ -599,6 +646,8 @@ fn a_terminal_pane_bar_toggles_broadcast_and_shows_it() {
 #[test]
 fn an_unencrypted_session_says_so_in_its_pane_bar() {
     let mut harness = Harness::new();
+    let open =
+        PaneSecurity { encrypted: false, trusted: false, detail: Detail::new("Not encrypted") };
     let rect = Rect::from_min_size(pos2(0., 0.), vec2(800., PANE_BAR_HEIGHT));
     let mut view = PaneBarView {
         pane: PaneId(3),
@@ -610,7 +659,9 @@ fn an_unencrypted_session_says_so_in_its_pane_bar() {
         zoomed: false,
         files: false,
         broadcast: None,
-        unencrypted: false,
+        security: None,
+        facts: &[],
+        tools: &[],
     };
     let mut badges = |view: &PaneBarView<'_>| {
         let mut reveal = Reveal::default();
@@ -621,10 +672,205 @@ fn an_unencrypted_session_says_so_in_its_pane_bar() {
     let shown = badges(&view);
     assert!(!shown.iter().any(|text| text == "Not encrypted"), "a badge in {shown:?}");
 
-    view.unencrypted = true;
+    view.security = Some(&open);
     let shown = badges(&view);
     assert!(shown.iter().any(|text| text == "Not encrypted"), "no badge in {shown:?}");
     assert!(shown.iter().any(|text| text == "desk"), "the name is gone from {shown:?}");
+}
+
+#[test]
+fn a_pane_bar_shows_what_fits_of_its_facts_and_tools_after_the_name() {
+    let mut harness = Harness::new();
+    let stats = PaneStats {
+        cpu: Some(0.25),
+        cores: Some(4),
+        latency: Some(Duration::from_millis(16)),
+        ..PaneStats::default()
+    };
+    let facts = stats.facts();
+    let secure =
+        PaneSecurity { encrypted: true, trusted: true, detail: Detail::new("Encrypted with SSH") };
+    let tools = [PaneTool {
+        glyph: rmx_ui::icons::MONITOR,
+        label: "Fit to pane".to_owned(),
+        tip: "Scale",
+        menu: ToolMenu::Scale,
+    }];
+    let view = |width: f32| {
+        let rect = Rect::from_min_size(pos2(0., 0.), vec2(width, PANE_BAR_HEIGHT));
+        let view = PaneBarView {
+            pane: PaneId(3),
+            status: PaneStatus::Connected,
+            title: "web-01",
+            tooltip: "",
+            focused: true,
+            grouped: false,
+            zoomed: false,
+            files: false,
+            broadcast: None,
+            security: Some(&secure),
+            facts: &facts,
+            tools: &tools,
+        };
+        (rect, view)
+    };
+    let mut shown = |width: f32| {
+        let (rect, view) = view(width);
+        let mut reveal = Reveal::default();
+        harness.texts(|ui| {
+            pane_bar(ui, rect, &view, &mut reveal, Instant::now());
+        })
+    };
+    let wide = shown(800.);
+    for text in ["web-01", "25% (4C)", "16ms", "Fit to pane"] {
+        assert!(wide.iter().any(|shown| shown == text), "no {text} in {wide:?}");
+    }
+    // Too narrow for any of them: the name stays, and nothing is cut short.
+    let narrow = shown(120.);
+    assert!(narrow.iter().any(|shown| shown == "web-01"), "{narrow:?}");
+    assert!(!narrow.iter().any(|shown| shown.contains('%') || shown.contains("Fit")), "{narrow:?}");
+
+    // The tool opens its menu under itself.
+    let (rect, view) = view(800.);
+    let mut reveal = Reveal::default();
+    let mut draw = |ui: &mut Ui| pane_bar(ui, rect, &view, &mut reveal, Instant::now());
+    let mut found = None;
+    for x in (300..700).step_by(4) {
+        let at = pos2(x as f32, rect.center().y);
+        harness.click(at, &mut draw);
+        if let Some(UiAction::PaneToolMenu { id, menu, pos }) = harness.click(at, &mut draw) {
+            found = Some((id, menu, pos.y));
+            break;
+        }
+    }
+    assert_eq!(found, Some((PaneId(3), ToolMenu::Scale, PANE_BAR_HEIGHT + 2.)));
+}
+
+#[test]
+fn a_pane_bar_points_at_its_controls_and_grabs_everywhere_else() {
+    let mut harness = Harness::new();
+    let rect = Rect::from_min_size(pos2(0., 0.), vec2(800., PANE_BAR_HEIGHT));
+    let tools = [PaneTool {
+        glyph: rmx_ui::icons::MONITOR,
+        label: "Fit to pane".to_owned(),
+        tip: "Scale",
+        menu: ToolMenu::Scale,
+    }];
+    let view = PaneBarView {
+        pane: PaneId(3),
+        status: PaneStatus::Connected,
+        title: "desk",
+        tooltip: "",
+        focused: true,
+        grouped: false,
+        zoomed: false,
+        files: false,
+        broadcast: None,
+        security: None,
+        facts: &[],
+        tools: &tools,
+    };
+    let mut reveal = Reveal::default();
+    let mut draw = |ui: &mut Ui| {
+        pane_bar(ui, rect, &view, &mut reveal, Instant::now());
+    };
+    let y = rect.center().y;
+    // The tool follows the name, and the close button is at the right end.
+    let tool = (60..300)
+        .step_by(4)
+        .map(|x| pos2(x as f32, y))
+        .find(|&at| harness.cursor_at(at, &mut draw) == egui::CursorIcon::PointingHand);
+    assert!(tool.is_some(), "no pointing hand over the tool");
+    assert_eq!(harness.cursor_at(pos2(800. - 14., y), &mut draw), egui::CursorIcon::PointingHand);
+    assert_eq!(harness.cursor_at(pos2(500., y), &mut draw), egui::CursorIcon::Grab);
+}
+
+#[test]
+fn the_lock_comes_first_and_explains_itself_on_hovering() {
+    let mut harness = Harness::new();
+    let rect = Rect::from_min_size(pos2(0., 0.), vec2(800., PANE_BAR_HEIGHT));
+    let secure = PaneSecurity {
+        encrypted: true,
+        trusted: true,
+        detail: Detail::new("Encrypted with SSH").row("Recognised", "Saved in the vault"),
+    };
+    let view = PaneBarView {
+        pane: PaneId(3),
+        status: PaneStatus::Connected,
+        title: "web-01",
+        tooltip: "",
+        focused: true,
+        grouped: false,
+        zoomed: false,
+        files: false,
+        broadcast: None,
+        security: Some(&secure),
+        facts: &[],
+        tools: &[],
+    };
+    let mut reveal = Reveal::default();
+    let mut draw = |ui: &mut Ui| {
+        pane_bar(ui, rect, &view, &mut reveal, Instant::now());
+    };
+    let placed = placed_texts(&mut harness, &mut draw);
+    let at = |text: &str| placed.iter().find(|(t, _)| t == text).map(|(_, at)| at.x);
+    let (lock, name) = (at(&rmx_ui::icons::LOCK.to_string()), at("web-01"));
+    assert!(lock.zip(name).is_some_and(|(lock, name)| lock < name), "{placed:?}");
+
+    // Hovering the lock reads, rather than grabs, and in time says why it is there.
+    let over = pos2(lock.unwrap() + 4., rect.center().y);
+    assert_eq!(harness.cursor_at(over, &mut draw), egui::CursorIcon::Default);
+    let mut card = harness.texts_at(over, &mut draw);
+    for _ in 0..90 {
+        card = harness.texts(&mut draw);
+        if card.iter().any(|text| text == "Encrypted with SSH") {
+            break;
+        }
+    }
+    assert!(card.iter().any(|text| text == "Saved in the vault"), "{card:?}");
+}
+
+#[test]
+fn traffic_in_and_out_share_one_card() {
+    let mut harness = Harness::new();
+    let rect = Rect::from_min_size(pos2(0., 0.), vec2(800., PANE_BAR_HEIGHT));
+    let stats = PaneStats { network: Some((1200., 4800.)), ..PaneStats::default() };
+    let facts = stats.facts();
+    let view = PaneBarView {
+        pane: PaneId(3),
+        status: PaneStatus::Connected,
+        title: "web-01",
+        tooltip: "",
+        focused: true,
+        grouped: false,
+        zoomed: false,
+        files: false,
+        broadcast: None,
+        security: None,
+        facts: &facts,
+        tools: &[],
+    };
+    let mut reveal = Reveal::default();
+    let mut draw = |ui: &mut Ui| {
+        pane_bar(ui, rect, &view, &mut reveal, Instant::now());
+    };
+    let placed = placed_texts(&mut harness, &mut draw);
+    let at = |text: &str| placed.iter().find(|(t, _)| t == text).map(|(_, at)| at.x).unwrap();
+    let (down, up) = (at(&facts[0].text), at(&facts[1].text));
+    let y = rect.center().y;
+
+    // The card shown over the rate in stays up, one and the same, over the rate out.
+    harness.texts_at(pos2(down + 2., y), &mut draw);
+    let mut card = Vec::new();
+    for _ in 0..90 {
+        card = harness.texts(&mut draw);
+        if card.iter().any(|text| text == "Network") {
+            break;
+        }
+    }
+    assert!(card.iter().any(|text| text == "Network"), "{card:?}");
+    let moved = harness.texts_at(pos2(up + 2., y), &mut draw);
+    assert_eq!(moved.iter().filter(|text| *text == "Network").count(), 1, "{moved:?}");
 }
 
 fn core() -> ChromeCore {
@@ -842,32 +1088,36 @@ fn placed_texts(harness: &mut Harness, mut draw: impl FnMut(&mut Ui)) -> Vec<(St
 }
 
 #[test]
-fn settings_turn_the_question_before_closing_off_and_on() {
+fn settings_turn_the_question_before_closing_and_server_stats_off() {
     let mut harness = Harness::new();
     let mut state = SettingsState::default();
     state.open(settings_draft());
     let view = settings_view(UPDATABLE);
     let mut panels = Panels::default();
     let mut draw = |ui: &mut Ui| settings_dialog(ui.ctx(), &mut state, &view, &mut panels);
-    for _ in 0..3 {
+    // Long enough for the dialog, as tall as it is now, to settle where it stays.
+    for _ in 0..10 {
         harness.frame(vec![], |ui| drop(draw(ui)));
     }
-    let texts = placed_texts(&mut harness, |ui| drop(draw(ui)));
-    let (_, label) =
-        texts.iter().find(|(text, _)| text == "Confirm close").expect("the setting is shown");
-    // Its own Off, on the same line.
-    let (_, off) = texts
-        .iter()
-        .filter(|(text, at)| text == "Off" && (at.y - label.y).abs() < 4.)
-        .min_by(|a, b| (a.1.x - label.x).total_cmp(&(b.1.x - label.x)))
-        .expect("the setting has an Off");
-    let off = *off;
-    harness.click(off, &mut draw);
+    for setting in ["Confirm close", "Server stats"] {
+        let texts = placed_texts(&mut harness, |ui| drop(draw(ui)));
+        let (_, label) =
+            texts.iter().find(|(text, _)| text == setting).expect("the setting is shown");
+        // Its own Off, on the same line.
+        let (_, off) = texts
+            .iter()
+            .filter(|(text, at)| text == "Off" && (at.y - label.y).abs() < 4.)
+            .min_by(|a, b| (a.1.x - label.x).total_cmp(&(b.1.x - label.x)))
+            .expect("the setting has an Off");
+        let off = *off;
+        harness.click(off, &mut draw);
+    }
     let texts = placed_texts(&mut harness, |ui| drop(draw(ui)));
     let (_, save) = texts.iter().find(|(text, _)| text == "Save").expect("Save is shown");
     let action = harness.click(*save, &mut draw);
     let Some(UiAction::SettingsSave(draft)) = action else { panic!("{action:?}") };
     assert!(!draft.confirm_close);
+    assert!(!draft.server_stats);
 }
 
 fn settings_draft() -> SettingsDraft {
@@ -875,6 +1125,7 @@ fn settings_draft() -> SettingsDraft {
         theme: ThemeMode::Dark,
         confirm_close: true,
         check_updates: true,
+        server_stats: true,
         auto_lock_minutes: "15".to_owned(),
         sync: SyncDraft::default(),
         sync_on_save: true,

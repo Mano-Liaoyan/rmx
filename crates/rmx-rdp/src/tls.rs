@@ -12,6 +12,8 @@ use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 use x509_cert::der::Decode as _;
 
+use rmx_display::TlsDetails;
+
 use crate::{CertificatePolicy, CertificatePrompt, RdpError};
 
 /// What TLS establishes for the rest of the handshake.
@@ -19,6 +21,8 @@ pub(crate) struct Upgraded<S> {
     pub stream: TlsStream<S>,
     /// The server's subject public key, which CredSSP binds the credentials to.
     pub server_public_key: Vec<u8>,
+    /// What the handshake settled on, for the interface to show.
+    pub details: TlsDetails,
 }
 
 /// Runs the TLS handshake on `stream` and applies `policy` to the certificate it proved.
@@ -53,6 +57,12 @@ where
         .ok_or_else(|| RdpError::Tls("the server sent no certificate".to_owned()))?
         .as_ref()
         .to_vec();
+    let connection = stream.get_ref().1;
+    let details = TlsDetails::of(
+        connection.protocol_version(),
+        connection.negotiated_cipher_suite().map(|suite| suite.suite()),
+        fingerprint(&der),
+    );
     if !accepts(policy, server_name, der.clone()).await {
         return Err(RdpError::CertificateRejected);
     }
@@ -65,7 +75,7 @@ where
         .as_bytes()
         .ok_or_else(|| RdpError::Tls("the server key is not a whole number of bytes".to_owned()))?
         .to_vec();
-    Ok(Upgraded { stream, server_public_key })
+    Ok(Upgraded { stream, server_public_key, details })
 }
 
 fn tls_error(error: impl std::fmt::Display) -> RdpError {

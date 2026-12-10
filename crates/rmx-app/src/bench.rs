@@ -59,6 +59,9 @@
 //! that, `dont-ask` ticks its "Don't ask again", and `await:settings` holds until the settings
 //! dialog is open, where `confirm-close:<on|off>` sets the question before closing and saves.
 //!
+//! `server-stats:<on|off>` sets whether SSH servers are measured for their panes' bars, and
+//! `await:stats` holds until a pane's bar shows a server's figures.
+//!
 //! `drop:<path>` drops that file on the window, `add-menu` opens the sidebar's add menu and
 //! `import-rdp` asks for `.rdp` files as its row does. `await:import:<count>` holds until the
 //! import preview lists that many connections, `import-confirm:<group>` imports them all into
@@ -393,6 +396,8 @@ pub enum Step {
     DontAsk,
     /// In the open settings dialog, set whether closing asks before ending sessions, and save.
     ConfirmClose(bool),
+    /// Set whether SSH servers are measured for their panes' bars.
+    ServerStats(bool),
 }
 
 impl Step {
@@ -500,6 +505,8 @@ pub enum Condition {
     Asking(String),
     /// The settings dialog is open.
     Settings,
+    /// A pane's bar shows how its SSH server is doing, memory included.
+    Stats,
     /// The import preview lists so many connections.
     Import(usize),
     /// The connection with this label connects to this host.
@@ -818,6 +825,7 @@ fn parse_condition(text: &str) -> Option<Condition> {
         "display" => Condition::Display,
         "display-fits" => Condition::DisplayFits,
         "settings" => Condition::Settings,
+        "stats" => Condition::Stats,
         _ => return None,
     })
 }
@@ -1009,6 +1017,7 @@ fn parse_interface_step(step: &str) -> Option<Step> {
             theme: ThemeMode::Dark,
             confirm_close: true,
             check_updates: true,
+            server_stats: true,
             auto_lock_minutes: "15".into(),
             sync: sync_draft(&fields)?,
             sync_on_save: true,
@@ -1083,6 +1092,8 @@ fn parse_interface_step(step: &str) -> Option<Step> {
         "dont-ask" => Step::DontAsk,
         "confirm-close:on" => Step::ConfirmClose(true),
         "confirm-close:off" => Step::ConfirmClose(false),
+        "server-stats:on" => Step::ServerStats(true),
+        "server-stats:off" => Step::ServerStats(false),
         "window-close" => Step::Ui("window-close", UiAction::WindowClose),
         "os-close" => Step::Input(WindowEvent::CloseRequested),
         "disconnect" => Step::Link(LinkStep::Disconnect),

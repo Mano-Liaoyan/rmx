@@ -123,4 +123,35 @@ pub enum InputEvent {
 pub struct DisplayHandle {
     pub events: mpsc::Receiver<DisplayEvent>,
     pub input: mpsc::Sender<InputEvent>,
+    /// What the session's TLS settled on, for one that runs over TLS.
+    pub tls: Option<TlsDetails>,
+}
+
+/// What a TLS handshake settled on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TlsDetails {
+    /// As `TLS 1.3`.
+    pub version: String,
+    /// As `TLS13_AES_256_GCM_SHA384`.
+    pub cipher_suite: String,
+    /// SHA-256 of the certificate the server proved it holds.
+    pub certificate_sha256: [u8; 32],
+}
+
+impl TlsDetails {
+    /// From what `rustls` reports once the handshake is done: its protocol version and cipher
+    /// suite, named as they print, and the fingerprint of the certificate.
+    pub fn of(
+        version: Option<impl std::fmt::Debug>,
+        suite: Option<impl std::fmt::Debug>,
+        sha256: [u8; 32],
+    ) -> Self {
+        let name = |value: Option<String>| value.unwrap_or_else(|| "unknown".to_owned());
+        let version = name(version.map(|v| format!("{v:?}"))).replace("TLSv1_", "TLS 1.");
+        Self {
+            version,
+            cipher_suite: name(suite.map(|s| format!("{s:?}"))),
+            certificate_sha256: sha256,
+        }
+    }
 }

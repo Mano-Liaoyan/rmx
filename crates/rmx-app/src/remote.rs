@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use rmx_display::{FrameUpdate, InputEvent, Key as RemoteKey, buttons};
 use rmx_render::{RemoteLayout, RemoteTexture, ScaleMode, UploadStatus};
 use rmx_ui::widgets::ScaleChoice;
+use rmx_ui::{DesktopScale, KeyCombo};
 use tokio::sync::{Notify, mpsc};
 use winit::event::MouseButton;
 use winit::keyboard::{Key, KeyCode, KeyLocation, NamedKey, PhysicalKey};
@@ -31,14 +32,28 @@ const MIN_DESKTOP: u32 = 200;
 /// A wheel notch, in window pixels of smooth scrolling.
 const WHEEL_NOTCH: f64 = 40.;
 
-/// `evdev` codes of the keys Ctrl+Alt+Del is made of.
-const KEY_LEFTCTRL: u32 = 29;
-const KEY_LEFTALT: u32 = 56;
-const KEY_DELETE: u32 = 111;
-/// Keysyms of the same keys.
-const XK_CONTROL_L: u32 = 0xffe3;
-const XK_ALT_L: u32 = 0xffe9;
-const XK_DELETE: u32 = 0xffff;
+/// `evdev` codes and keysyms of the keys the bar's combinations are made of.
+const LEFT_CTRL: (u32, u32) = (29, 0xffe3);
+const LEFT_ALT: (u32, u32) = (56, 0xffe9);
+const LEFT_SHIFT: (u32, u32) = (42, 0xffe1);
+const LEFT_SUPER: (u32, u32) = (125, 0xffeb);
+const DELETE: (u32, u32) = (111, 0xffff);
+const ESCAPE: (u32, u32) = (1, 0xff1b);
+const TAB: (u32, u32) = (15, 0xff09);
+const F4: (u32, u32) = (62, 0xffc1);
+const PRINT: (u32, u32) = (99, 0xff61);
+
+/// The keys of `combo`, in the order they go down.
+fn combo_keys(combo: KeyCombo) -> &'static [(u32, u32)] {
+    match combo {
+        KeyCombo::CtrlAltDel => &[LEFT_CTRL, LEFT_ALT, DELETE],
+        KeyCombo::CtrlShiftEsc => &[LEFT_CTRL, LEFT_SHIFT, ESCAPE],
+        KeyCombo::AltTab => &[LEFT_ALT, TAB],
+        KeyCombo::AltF4 => &[LEFT_ALT, F4],
+        KeyCombo::Super => &[LEFT_SUPER],
+        KeyCombo::PrintScreen => &[PRINT],
+    }
+}
 
 /// What the local cursor looks like over a desktop's picture.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -323,22 +338,51 @@ impl Display {
 
     /// Send the salute, whatever is held.
     pub fn ctrl_alt_del(&mut self) {
+        self.send_keys(KeyCombo::CtrlAltDel);
+    }
+
+    /// Press the keys of `combo` in order and let them go in reverse, whatever is held, which is
+    /// let go first.
+    pub fn send_keys(&mut self, combo: KeyCombo) {
         for (evdev, keysym) in std::mem::take(&mut self.held) {
             self.send(InputEvent::Key { key: RemoteKey { evdev, keysym }, pressed: false });
         }
-        for key in [(KEY_LEFTCTRL, XK_CONTROL_L), (KEY_LEFTALT, XK_ALT_L), (KEY_DELETE, XK_DELETE)]
-        {
-            self.send(InputEvent::Key {
-                key: RemoteKey { evdev: key.0, keysym: Some(key.1) },
-                pressed: true,
-            });
+        let keys = combo_keys(combo);
+        let press = keys.iter().map(|key| (key, true));
+        let release = keys.iter().rev().map(|key| (key, false));
+        for (&(evdev, keysym), pressed) in press.chain(release) {
+            self.send(InputEvent::Key { key: RemoteKey { evdev, keysym: Some(keysym) }, pressed });
         }
-        for key in [(KEY_DELETE, XK_DELETE), (KEY_LEFTALT, XK_ALT_L), (KEY_LEFTCTRL, XK_CONTROL_L)]
-        {
-            self.send(InputEvent::Key {
-                key: RemoteKey { evdev: key.0, keysym: Some(key.1) },
-                pressed: false,
-            });
+    }
+
+    /// How the desktop fills its pane now.
+    pub fn desktop_scale(&self) -> DesktopScale {
+        match (self.follow_size, self.scale) {
+            (true, _) => DesktopScale::ResizeToPane,
+            (false, ScaleChoice::Fit) => DesktopScale::Fit,
+            (false, ScaleChoice::Native) => DesktopScale::Native,
+        }
+    }
+
+    /// Whether the desktop can be asked to take the pane's size. A RustDesk peer's resolution is
+    /// not the client's to change.
+    pub fn can_resize(&self) -> bool {
+        self.kind != DisplayKind::RustDesk
+    }
+
+    /// Fill the pane this way from now on. Resizing to the pane asks for its size again once it
+    /// has settled: tell the display the size with [`Self::pane_resized`].
+    pub fn set_desktop_scale(&mut self, choice: DesktopScale) {
+        let follow = choice == DesktopScale::ResizeToPane && self.can_resize();
+        self.follow_size = follow;
+        self.scale =
+            if choice == DesktopScale::Native { ScaleChoice::Native } else { ScaleChoice::Fit };
+        self.scroll = [0, 0];
+        // Whatever was asked before is forgotten, so that the pane's size is asked for afresh.
+        self.wanted = None;
+        self.asked = None;
+        if !follow {
+            self.resize_due = None;
         }
     }
 
@@ -783,6 +827,58 @@ mod tests {
             codes,
             [(29, true), (56, true), (111, true), (111, false), (56, false), (29, false)]
         );
+    }
+
+    fn keys_sent(events: &mut mpsc::Receiver<InputEvent>) -> Vec<(u32, bool)> {
+        drain(events)
+            .into_iter()
+            .map(|event| match event {
+                InputEvent::Key { key, pressed } => (key.evdev, pressed),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_combination_lets_go_of_what_is_held_first() {
+        let (mut display, mut events) = link(DisplayKind::Vnc);
+        display.key(RemoteKey { evdev: 30, keysym: Some(0x61) }, true, false);
+        drain(&mut events);
+        display.send_keys(KeyCombo::AltTab);
+        assert_eq!(
+            keys_sent(&mut events),
+            [(30, false), (56, true), (15, true), (15, false), (56, false)]
+        );
+        display.send_keys(KeyCombo::Super);
+        assert_eq!(keys_sent(&mut events), [(125, true), (125, false)]);
+    }
+
+    #[test]
+    fn the_scale_chosen_from_the_bar_sticks_and_resizing_asks_again() {
+        let (mut display, mut events) = link(DisplayKind::Rdp);
+        let now = Instant::now();
+        display.pane_resized(1000, 800, now);
+        display.settle(now + Duration::from_secs(1));
+        assert_eq!(drain(&mut events), [InputEvent::Resize { width: 1000, height: 800 }]);
+        assert_eq!(display.desktop_scale(), DesktopScale::ResizeToPane);
+
+        display.set_desktop_scale(DesktopScale::Native);
+        assert_eq!(display.desktop_scale(), DesktopScale::Native);
+        display.pane_resized(1200, 800, now);
+        assert_eq!(display.resize_deadline(), None, "1:1 leaves the desktop's size alone");
+
+        display.set_desktop_scale(DesktopScale::ResizeToPane);
+        assert_eq!(display.desktop_scale(), DesktopScale::ResizeToPane);
+        display.pane_resized(1000, 800, now);
+        display.settle(now + Duration::from_secs(1));
+        assert_eq!(drain(&mut events), [InputEvent::Resize { width: 1000, height: 800 }]);
+    }
+
+    #[test]
+    fn a_rustdesk_peer_keeps_its_own_size() {
+        let (mut display, _events) = link(DisplayKind::RustDesk);
+        display.set_desktop_scale(DesktopScale::ResizeToPane);
+        assert_eq!(display.desktop_scale(), DesktopScale::Fit);
     }
 
     #[test]

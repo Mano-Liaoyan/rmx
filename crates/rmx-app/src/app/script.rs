@@ -253,6 +253,12 @@ impl At<'_> {
                     if state.title.contains(found.as_str()) || state.detail.contains(found.as_str())
             ),
             C::Settings => self.win.shell.settings.is_open(),
+            C::Stats => self.core.panes.iter().any(|pane| {
+                pane.remote
+                    .as_ref()
+                    .and_then(|remote| remote.stats)
+                    .is_some_and(|stats| stats.memory.is_some() && stats.latency.is_some())
+            }),
         }
     }
 }
@@ -578,6 +584,7 @@ impl App {
                     at.request_frame();
                 }
             },
+            Some(Step::ServerStats(measure)) => at.set_server_stats(measure),
             Some(Step::Form(protocol)) => {
                 at.win.shell.dialog.open_form(protocol);
                 at.win.chrome.invalidate();

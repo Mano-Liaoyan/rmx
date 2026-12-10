@@ -223,6 +223,79 @@ impl Protocol {
 }
 
 /// Something the interface asks the app to do.
+/// The tools a pane's bar can have, each opening a menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ToolMenu {
+    /// How a remote desktop fills its pane.
+    Scale,
+    /// Key combinations to send a remote desktop, which this machine would keep for itself.
+    SendKeys,
+}
+
+/// How a remote desktop fills its pane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DesktopScale {
+    /// The desktop is asked to take the size of the pane, whenever the pane changes.
+    ResizeToPane,
+    /// The whole desktop, as large as the pane allows, at whatever size it is.
+    Fit,
+    /// One remote pixel to one pixel here, scrolling what does not fit.
+    Native,
+}
+
+impl DesktopScale {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ResizeToPane => "Resize to pane",
+            Self::Fit => "Fit to pane",
+            Self::Native => "1:1 actual size",
+        }
+    }
+
+    pub fn glyph(self) -> char {
+        match self {
+            Self::ResizeToPane => icons::MONITOR_COG,
+            Self::Fit => icons::MONITOR,
+            Self::Native => icons::SQUARE,
+        }
+    }
+}
+
+/// A key combination a remote desktop can be sent from its bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum KeyCombo {
+    CtrlAltDel,
+    CtrlShiftEsc,
+    AltTab,
+    AltF4,
+    /// The Windows key, or Super, on its own.
+    Super,
+    PrintScreen,
+}
+
+impl KeyCombo {
+    /// Every combination, in the order the menu lists them.
+    pub const ALL: [Self; 6] = [
+        Self::CtrlAltDel,
+        Self::CtrlShiftEsc,
+        Self::AltTab,
+        Self::AltF4,
+        Self::Super,
+        Self::PrintScreen,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::CtrlAltDel => "Ctrl+Alt+Del",
+            Self::CtrlShiftEsc => "Ctrl+Shift+Esc",
+            Self::AltTab => "Alt+Tab",
+            Self::AltF4 => "Alt+F4",
+            Self::Super => "Windows key",
+            Self::PrintScreen => "Print Screen",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiAction {
     WindowMinimize,
@@ -413,6 +486,16 @@ pub enum UiAction {
     PaneCtrlAltDel(PaneId),
     /// Switch this pane between fitting its desktop and showing it 1:1.
     PaneToggleScale(PaneId),
+    /// Open the menu of one of the tools in this pane's bar, under this point.
+    PaneToolMenu {
+        id: PaneId,
+        menu: ToolMenu,
+        pos: Pos2,
+    },
+    /// Show this pane's remote desktop this way.
+    PaneScaleTo(PaneId, DesktopScale),
+    /// Press and release these keys on this pane's remote desktop.
+    PaneSendKeys(PaneId, KeyCombo),
     /// Browse the files of this SSH pane at its working directory.
     PaneOpenFiles(PaneId),
     /// Put this pane in the broadcast group, or take it out.
