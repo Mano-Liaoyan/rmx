@@ -413,6 +413,10 @@ pub fn ssh(bench_target: &Path, shots: &Path) -> Result<(), String> {
         "await:text:marker-42".to_owned(),
         "wait".to_owned(),
         shot("03-shell.ppm"),
+        // The bar shows how the server is doing, read from it over a channel of its own.
+        "await:stats".to_owned(),
+        "wait".to_owned(),
+        shot("03-stats.ppm"),
         "resize:1000x640".to_owned(),
         "wait,wait,wait,wait".to_owned(),
         "run:clear; stty size | sed s/^/size-/".to_owned(),
@@ -1537,7 +1541,8 @@ pub fn terminals(bench_target: &Path, shots: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// One idle SSH pane behind a real unlock, for the bench.
+/// One idle SSH pane behind a real unlock, for the bench. Server stats are off: measuring the
+/// server redraws the bar every few seconds by design, which is not the quiet being measured.
 pub fn idle_ssh_pane(bench_target: &Path) -> Result<Report, String> {
     let server = Sshd::start()?;
     let scratch = Scratch::new();
@@ -1545,7 +1550,8 @@ pub fn idle_ssh_pane(bench_target: &Path) -> Result<Report, String> {
     let (port, secret) = (server.port, &server.password);
     let script = format!(
         "await:setup,vault-create:{password},await:unlocked,vault-lock,await:locked,\
-         vault-unlock:{password},await:unlocked,conn:idle|127.0.0.1|{port}|alice|{secret},\
+         vault-unlock:{password},await:unlocked,server-stats:off,\
+         conn:idle|127.0.0.1|{port}|alice|{secret},\
          await:host-key,hostkey:always,await:live,await:text:$ ,wait,wait,wait,wait,wait,wait,\
          wait,wait,wait,wait,idle:3000,wait"
     );

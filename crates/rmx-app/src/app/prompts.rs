@@ -381,6 +381,20 @@ impl At<'_> {
         }
     }
 
+    /// Whether SSH servers are measured for their panes' bars, on this device from now on.
+    pub(super) fn set_server_stats(&mut self, measure: bool) {
+        if self.core.server_stats.swap(measure, Ordering::Relaxed) != measure {
+            self.core.vault.send(Request::SaveLayout(self.layout()));
+            if !measure {
+                // At once, and in every window, rather than at each session's next measure.
+                for remote in self.core.panes.iter_mut().filter_map(|pane| pane.remote.as_mut()) {
+                    remote.stats = None;
+                }
+                self.core.broadcast = true;
+            }
+        }
+    }
+
     pub(super) fn ask_delete(&mut self, node: u64) {
         let Some(info) = self.core.ui.nodes.get(&node) else { return };
         let folder = info.kind == NodeKind::Folder;

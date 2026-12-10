@@ -22,7 +22,10 @@ pub mod widgets;
 
 pub use egui;
 
-pub use action::{FileSide, FilesAction, NodeId, PaneId, Protocol, Sensitive, TabId, UiAction};
+pub use action::{
+    DesktopScale, FileSide, FilesAction, KeyCombo, NodeId, PaneId, Protocol, Sensitive, TabId,
+    ToolMenu, UiAction,
+};
 pub use chrome::{Chrome, ChromeCore, ChromeOutput, FrameStats, PixelRect};
 pub use local_time::{LocalTime, local_time};
 pub use theme::{Palette, ThemeMode};

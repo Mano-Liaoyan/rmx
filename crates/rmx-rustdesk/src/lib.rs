@@ -216,7 +216,7 @@ pub async fn connect(dialer: &dyn Dial, config: Config) -> Result<Session, Conne
     let (input, input_rx) = mpsc::channel(config.input_capacity.max(1));
     let platform = info.platform.clone();
     session::start(connection, info, early, input_rx, events_tx)?;
-    Ok(Session { display: DisplayHandle { events, input }, identity, relayed, platform })
+    Ok(Session { display: DisplayHandle { events, input, tls: None }, identity, relayed, platform })
 }
 
 /// A direct connection's address as a peer accepts it in a login: `host:port`, an IPv6 address

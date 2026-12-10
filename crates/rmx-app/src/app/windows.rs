@@ -382,6 +382,7 @@ impl Running {
             VaultEvent::Settings(mut draft) => {
                 draft.confirm_close = self.core.confirm_close;
                 draft.check_updates = self.core.check_updates;
+                draft.server_stats = self.core.server_stats.load(Ordering::Relaxed);
                 if let Some(at) = self.at_active() {
                     at.win.shell.settings.open(*draft);
                 }

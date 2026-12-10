@@ -232,7 +232,7 @@ async fn session_against_xrdp() {
     let handle = rmx_rdp::connect(stream, server.config(server.certificate_fingerprint()))
         .await
         .expect("connecting to xrdp");
-    let DisplayHandle { events, input } = handle;
+    let DisplayHandle { events, input, .. } = handle;
     let seen = watch(events);
 
     wait_until("the first Resized", || !seen.lock().unwrap().resized.is_empty()).await;
@@ -335,7 +335,7 @@ async fn bitmap_updates_without_remotefx() {
     let mut config = server.config(server.certificate_fingerprint());
     config.remotefx = false;
     let handle = rmx_rdp::connect(stream, config).await.expect("connecting to xrdp");
-    let DisplayHandle { events, input } = handle;
+    let DisplayHandle { events, input, .. } = handle;
     let seen = watch(events);
     wait_until("visible pixels", || seen.lock().unwrap().lit).await;
     println!("bitmap updates decoded; {} updates", seen.lock().unwrap().updates);
@@ -359,7 +359,7 @@ async fn nla_against_freerdp() {
     server.wait_listening().await;
 
     let handle = nla_connect(&server, &server.password).await.expect("NLA connection");
-    let DisplayHandle { events, input } = handle;
+    let DisplayHandle { events, input, .. } = handle;
     let seen = watch(events);
     wait_until("the first Resized", || !seen.lock().unwrap().resized.is_empty()).await;
     wait_until("a first frame", || seen.lock().unwrap().updates > 0).await;

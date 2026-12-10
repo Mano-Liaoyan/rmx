@@ -59,6 +59,11 @@ a bastion is one setting away.
 - A sidebar tree of your connections, with folders and live status. Hosts from `~/.ssh/config`
   come in with one click, and `.rdp` files from mstsc and other managers through a preview.
 - Dark and light themes, both drawn by rmx itself, so it looks the same on every platform.
+- Every pane's bar works the same way, whatever the session: a lock when it is encrypted, the
+  facts that matter at a glance, then its tools. An SSH pane shows how its server is doing (CPU,
+  memory, disk, network and latency, read every few seconds over the connection; switch it off
+  in Settings). A remote desktop shows its resolution, how it fills the pane (resize to the pane,
+  fit or 1:1) and keys to send it that this machine would keep, such as Ctrl+Alt+Del or Alt+Tab.
 - Closing a pane, tab or window that would end live sessions asks first, naming them. Tick
   "Don't ask again", or turn it off and on in Settings.
 

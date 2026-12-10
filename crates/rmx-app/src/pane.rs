@@ -5,7 +5,8 @@ use rmx_terminal::{Terminal, Theme};
 use rmx_ui::Protocol;
 use rmx_ui::egui;
 use rmx_ui::widgets::{
-    NodeKind, PaneOverlay, PaneStatus, ScaleChoice, SessionLogging, notice_rect, overlay_rect,
+    NodeKind, PaneOverlay, PaneSecurity, PaneStats, PaneStatus, ScaleChoice, SessionLogging,
+    notice_rect, overlay_rect,
 };
 use tokio::sync::oneshot;
 
@@ -176,6 +177,10 @@ pub struct Remote {
     pub quiet: bool,
     /// What of its terminal the connection says to log.
     pub log: SessionLogging,
+    /// How the server is doing, while it is being measured.
+    pub stats: Option<PaneStats>,
+    /// What the session is encrypted with, as the connection reported it.
+    pub security: Option<PaneSecurity>,
 }
 
 impl Remote {
@@ -250,6 +255,8 @@ impl Pane {
                 goal,
                 quiet: false,
                 log: SessionLogging::Off,
+                stats: None,
+                security: None,
             }),
             ..Self::local(id)
         }
@@ -298,6 +305,7 @@ impl Pane {
     pub fn hang_up(&mut self) {
         if let Some(remote) = &mut self.remote {
             remote.cancel = None;
+            remote.stats = None;
         }
         if let Some(display) = self.content.display_mut() {
             display.hang_up();

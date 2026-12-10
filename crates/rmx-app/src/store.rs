@@ -1413,6 +1413,7 @@ impl Actor {
             // Kept in the state file, not the vault: the app fills these in.
             confirm_close: true,
             check_updates: true,
+            server_stats: true,
             auto_lock_minutes: auto_lock.unwrap_or_else(|| DEFAULT_AUTO_LOCK_MINUTES.to_string()),
             sync_on_save: sync.as_ref().is_none_or(|sync| sync.on_save),
             sync_interval_minutes: sync

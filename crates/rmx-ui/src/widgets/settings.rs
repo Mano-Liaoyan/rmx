@@ -65,6 +65,8 @@ pub struct SettingsDraft {
     pub confirm_close: bool,
     /// Look for a newer release at start and daily. Kept on this device too.
     pub check_updates: bool,
+    /// Measure how SSH servers are doing, for the bars of their panes. Kept on this device.
+    pub server_stats: bool,
     /// Minutes without input until the vault locks; empty or 0 never does.
     pub auto_lock_minutes: String,
     pub sync: SyncDraft,
@@ -239,6 +241,11 @@ pub fn settings_dialog(
     action
 }
 
+/// What the switch for server stats does, which leaves a trace on every SSH server.
+const SERVER_STATS_TIP: &str = "Every few seconds, read how busy each SSH server is (CPU, memory, \
+    disk and network) to show in its pane's bar. It runs a read-only command over the connection, \
+    which servers may log.";
+
 fn on_off(ui: &mut Ui, salt: Id, value: &mut bool) {
     let mut selected = usize::from(*value);
     if segmented(ui, salt, &["Off", "On"], &mut selected).changed() {
@@ -315,6 +322,14 @@ fn settings_body(
             });
             row(ui, "Confirm close", |ui| {
                 on_off(ui, id.with("confirm-close"), &mut draft.confirm_close);
+            });
+            row(ui, "Server stats", |ui| {
+                let mut selected = usize::from(draft.server_stats);
+                let response =
+                    segmented(ui, id.with("server-stats"), &["Off", "On"], &mut selected);
+                if response.on_hover_text(SERVER_STATS_TIP).changed() {
+                    draft.server_stats = selected == 1;
+                }
             });
 
             if !view.unencrypted {

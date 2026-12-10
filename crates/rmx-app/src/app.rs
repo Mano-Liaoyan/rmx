@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -20,8 +21,8 @@ use rmx_terminal::{
 use rmx_ui::theme::{PANE_BAR_HEIGHT, STRIP_HEIGHT};
 use rmx_ui::widgets::{ConnectionDraft, FilesKey, MenuItem, NodeKind, PromptField, PromptState};
 use rmx_ui::{
-    Chrome, FilesAction, NodeId, Protocol, Sensitive, TabId, ThemeMode, UiAction, egui, icons,
-    snippet,
+    Chrome, DesktopScale, FilesAction, KeyCombo, NodeId, Protocol, Sensitive, TabId, ThemeMode,
+    ToolMenu, UiAction, egui, icons, snippet,
 };
 use rmx_vault::Secret;
 use tokio::runtime::Runtime;
@@ -280,6 +281,9 @@ struct Core {
     /// The helper installing an update waits for the application to end, which it does once the
     /// current event is over.
     restart: bool,
+    /// Measure how SSH servers are doing. Every SSH session reads it before each measure, so a
+    /// change takes effect at once.
+    server_stats: Arc<AtomicBool>,
     /// When the vault's thread last heard the user is there.
     touched: Instant,
     /// Whether the first tab has been seen to: a shell opened for the vault, as happens the first
@@ -581,6 +585,7 @@ impl App {
             check_updates: layout.check_updates,
             updater,
             restart: false,
+            server_stats: Arc::new(AtomicBool::new(layout.server_stats)),
             touched: Instant::now(),
             opened_first_tab: false,
             ui: common,

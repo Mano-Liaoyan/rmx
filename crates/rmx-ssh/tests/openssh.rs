@@ -912,6 +912,43 @@ async fn sftp_subsystem_speaks_sftp() {
     .await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs podman or docker"]
+async fn exec_collects_output_up_to_its_limit_and_the_status() {
+    deadline(async {
+        let sshd = Sshd::start().await;
+        let client = sshd.login().await;
+        let output = client.exec("echo hello; echo oops >&2; exit 3", 1024).await.unwrap();
+        assert_eq!(output.stdout, b"hello\n");
+        assert!(!output.truncated);
+        assert_eq!(output.status, Some(3));
+
+        let output = client.exec("head -c 100000 /dev/zero", 10).await.unwrap();
+        assert_eq!(output.stdout, vec![0; 10]);
+        assert!(output.truncated);
+        assert_eq!(output.status, Some(0));
+
+        // The connection is still good for more after a command has been cut off.
+        let mut stream = client.open_direct_tcpip("127.0.0.1", ECHO_PORT).await.unwrap();
+        assert_echoes(&mut stream, b"still here").await;
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs podman or docker"]
+async fn the_client_says_what_the_connection_is_encrypted_with() {
+    deadline(async {
+        let sshd = Sshd::start().await;
+        let client = sshd.login().await;
+        let security = client.security().expect("the key exchange is done");
+        assert!(!security.kex.is_empty() && !security.cipher.is_empty(), "{security:?}");
+        assert!(security.host_key_fingerprint.starts_with("SHA256:"), "{security:?}");
+        assert!(security.host_key_algorithm.contains("ed25519"), "{security:?}");
+    })
+    .await;
+}
+
 // ----- port forwards -----
 
 #[tokio::test(flavor = "multi_thread")]

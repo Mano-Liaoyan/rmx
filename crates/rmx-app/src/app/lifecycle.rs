@@ -179,6 +179,7 @@ impl At<'_> {
         let proxy = self.core.proxy.clone();
         let sink: Arc<dyn Sink> = self.core.sink.clone();
         let runtime = self.core.runtime.handle().clone();
+        let stats = self.core.server_stats.clone();
 
         let Some(pane) = self.pane_mut(id) else { return };
         let Some(remote) = pane.remote.as_mut() else { return };
@@ -187,6 +188,8 @@ impl At<'_> {
         remote.cancel = Some(cancel_sender);
         remote.forwards = 0;
         remote.unencrypted = false;
+        remote.stats = None;
+        remote.security = None;
         let request = ConnectRequest {
             pane: id,
             generation: remote.generation,
@@ -200,6 +203,7 @@ impl At<'_> {
             sink,
             runtime: runtime.clone(),
             cancel,
+            stats,
         };
         pane.link = Link::Connecting { stage: "Reading the vault".to_owned() };
         pane.notice = None;
@@ -321,6 +325,24 @@ impl At<'_> {
             LinkEvent::Unencrypted => {
                 if let Some(remote) = self.pane_mut(id).and_then(|pane| pane.remote.as_mut()) {
                     remote.unencrypted = true;
+                }
+            },
+            LinkEvent::Stats(stats) => {
+                // Only the bar shows them: the pane's content and the tree are as they were.
+                let live = |pane: &Pane| pane.link == Link::Live;
+                if let Some(pane) = self.pane_mut(id).filter(|pane| live(pane))
+                    && let Some(remote) = pane.remote.as_mut()
+                    && remote.stats != stats
+                {
+                    remote.stats = stats;
+                    self.win.chrome.invalidate();
+                    self.request_frame();
+                }
+                return;
+            },
+            LinkEvent::Security(security) => {
+                if let Some(remote) = self.pane_mut(id).and_then(|pane| pane.remote.as_mut()) {
+                    remote.security = Some(security);
                 }
             },
             LinkEvent::Forwards(running, errors) => {

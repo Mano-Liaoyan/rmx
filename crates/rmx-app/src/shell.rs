@@ -20,17 +20,17 @@ use rmx_ui::theme::{
     STRIP_HEIGHT,
 };
 use rmx_ui::widgets::{
-    ContextMenu, FilesKey, FilesState, HostKeyView, ImportPreviewState, InheritedLogin, MenuItem,
-    NewConnectionState, NodeKind, PaneBarView, Panels, PromptState, QuickItem, QuickOpenState,
-    Reveal, SIDEBAR_STATUS_HEIGHT, SessionDot, SettingsState, SettingsView, SidebarStatus,
-    SnippetRow, SnippetsState, TabStripState, TabView, TitleBarView, TreeModel, TreeState,
-    UpdateButton, UpdatesView, VaultSetupState, VaultSetupView, VaultState, VaultView,
-    context_menu, empty_state, files_pane, host_key_dialog, import_preview_dialog,
-    new_connection_dialog, paint_pill, pane_bar, pane_notice, pane_overlay, prompt_dialog,
-    quick_open, resize_handle, settings_dialog, sidebar, sidebar_status, snippets_dialog,
-    title_bar, vault_setup, vault_unlock,
+    ContextMenu, Detail, FilesKey, FilesState, HostKeyView, ImportPreviewState, InheritedLogin,
+    MenuItem, NewConnectionState, NodeKind, PaneBarView, PaneFact, PaneSecurity, PaneStats,
+    PaneTool, Panels, PromptState, QuickItem, QuickOpenState, Reveal, SIDEBAR_STATUS_HEIGHT,
+    SessionDot, SettingsState, SettingsView, SidebarStatus, SnippetRow, SnippetsState,
+    TabStripState, TabView, TitleBarView, TreeModel, TreeState, UpdateButton, UpdatesView,
+    VaultSetupState, VaultSetupView, VaultState, VaultView, context_menu, empty_state, files_pane,
+    host_key_dialog, import_preview_dialog, new_connection_dialog, paint_pill, pane_bar,
+    pane_notice, pane_overlay, prompt_dialog, quick_open, resize_handle, settings_dialog, sidebar,
+    sidebar_status, snippets_dialog, title_bar, vault_setup, vault_unlock,
 };
-use rmx_ui::{FileSide, NodeId, Protocol, TabId, UiAction, fonts, icons};
+use rmx_ui::{FileSide, NodeId, Protocol, TabId, ToolMenu, UiAction, fonts, icons};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -928,6 +928,8 @@ impl Shell {
                 .remote
                 .as_ref()
                 .is_some_and(|remote| remote.protocol(&common.nodes) == Some(Protocol::Ssh));
+            let (facts, tools) = bar_facts(pane);
+            let security = security(pane, &common.nodes);
             let bar = PaneBarView {
                 pane: rmx_ui::PaneId(id),
                 status: pane.status(),
@@ -940,8 +942,9 @@ impl Shell {
                     && pane.content.terminal().is_some()
                     && pane.link == crate::pane::Link::Live,
                 broadcast: pane.content.terminal().is_some().then_some(pane.broadcast),
-                unencrypted: pane.remote.as_ref().is_some_and(|remote| remote.unencrypted)
-                    && pane.link == crate::pane::Link::Live,
+                security: security.as_ref(),
+                facts: &facts,
+                tools: &tools,
             };
             let reveal = self.bars.entry(id).or_default();
             if self.drag.is_some() {
@@ -1089,9 +1092,124 @@ pub enum Picked {
     Snippet(u64),
 }
 
+/// Whether, and how, the session of `pane` is protected, as its bar says: only once it is up, and
+/// only for what crosses a network. What the connection reported is said as it is; otherwise
+/// only the protocol is known, and the lock does not claim the server was recognised.
+fn security(pane: &Pane, nodes: &HashMap<u64, NodeInfo>) -> Option<PaneSecurity> {
+    let remote = pane.remote.as_ref().filter(|_| pane.link == crate::pane::Link::Live)?;
+    if let Some(security) = &remote.security {
+        return Some(security.clone());
+    }
+    if remote.unencrypted {
+        return Some(crate::security::unencrypted("The server offers no encryption"));
+    }
+    let protocol = remote.protocol(nodes)?;
+    match protocol {
+        Protocol::Ssh | Protocol::Sftp | Protocol::Rdp | Protocol::Vnc | Protocol::RustDesk => {
+            let detail = Detail::new(format!("Encrypted with {}", protocol.label()))
+                .row("Server", "How it was recognised was not recorded");
+            Some(PaneSecurity { encrypted: true, trusted: false, detail })
+        },
+        Protocol::Ftp | Protocol::Telnet | Protocol::Serial => None,
+    }
+}
+
+/// What the bar of `pane` says at a glance, and the tools it has: the same places for every kind
+/// of session, filled by what that kind has to say.
+fn bar_facts(pane: &Pane) -> (Vec<PaneFact>, Vec<PaneTool>) {
+    if pane.link != crate::pane::Link::Live {
+        return (Vec::new(), Vec::new());
+    }
+    let mut facts = pane
+        .remote
+        .as_ref()
+        .and_then(|remote| remote.stats.as_ref())
+        .map(PaneStats::facts)
+        .unwrap_or_default();
+    let mut tools = Vec::new();
+    if let Some(display) = pane.content.display() {
+        if let Some([width, height]) = display.desktop() {
+            facts.insert(0, PaneFact::resolution(width, height));
+        }
+        let scale = display.desktop_scale();
+        tools.push(PaneTool {
+            glyph: scale.glyph(),
+            label: scale.label().to_owned(),
+            tip: "How the desktop fills the pane",
+            menu: ToolMenu::Scale,
+        });
+        tools.push(PaneTool {
+            glyph: icons::KEY_ROUND,
+            label: "Send keys".to_owned(),
+            tip: "Send a key combination this machine would keep for itself",
+            menu: ToolMenu::SendKeys,
+        });
+    }
+    (facts, tools)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_lock_shows_only_what_is_known_of_a_live_session() {
+        let pane = |protocol: Protocol, live: bool, unencrypted: bool| {
+            let draft = Arc::new(rmx_ui::widgets::ConnectionDraft::new(protocol));
+            let mut pane = Pane::remote(
+                1,
+                crate::connect::Origin::Transient(draft),
+                "x".to_owned(),
+                Goal::Session,
+            );
+            if live {
+                pane.link = crate::pane::Link::Live;
+            }
+            if let Some(remote) = pane.remote.as_mut() {
+                remote.unencrypted = unencrypted;
+            }
+            pane
+        };
+        let nodes = HashMap::new();
+        let encrypted = |pane: &Pane| {
+            security(pane, &nodes).map(|security| (security.encrypted, security.trusted))
+        };
+        // Only the protocol is known: encrypted, but not that the server was recognised.
+        assert_eq!(encrypted(&pane(Protocol::Ssh, true, false)), Some((true, false)));
+        assert_eq!(encrypted(&pane(Protocol::Rdp, true, false)), Some((true, false)));
+        assert_eq!(encrypted(&pane(Protocol::Vnc, true, true)), Some((false, false)));
+        assert_eq!(encrypted(&pane(Protocol::Ssh, false, false)), None, "not up yet");
+        assert_eq!(encrypted(&pane(Protocol::Telnet, true, false)), None);
+        assert_eq!(encrypted(&Pane::local(2)), None);
+
+        // What the connection reported is what the bar says.
+        let mut reported = pane(Protocol::Ssh, true, false);
+        let said = crate::security::rustdesk(true);
+        if let Some(remote) = reported.remote.as_mut() {
+            remote.security = Some(said.clone());
+        }
+        assert_eq!(security(&reported, &nodes), Some(said));
+    }
+
+    #[test]
+    fn an_ssh_pane_bar_shows_its_server_and_nothing_once_it_is_down() {
+        let draft = Arc::new(rmx_ui::widgets::ConnectionDraft::new(Protocol::Ssh));
+        let origin = crate::connect::Origin::Transient(draft);
+        let mut pane = Pane::remote(1, origin, "x".to_owned(), Goal::Session);
+        pane.link = crate::pane::Link::Live;
+        let stats = PaneStats {
+            latency: Some(std::time::Duration::from_millis(16)),
+            ..PaneStats::default()
+        };
+        if let Some(remote) = pane.remote.as_mut() {
+            remote.stats = Some(stats);
+        }
+        let (facts, tools) = bar_facts(&pane);
+        assert_eq!(facts.iter().map(|fact| fact.text.as_str()).collect::<Vec<_>>(), ["16ms"]);
+        assert!(tools.is_empty(), "a terminal has no desktop tools");
+        pane.link = crate::pane::Link::Closed { reason: String::new() };
+        assert_eq!(bar_facts(&pane), (Vec::new(), Vec::new()));
+    }
 
     #[test]
     fn the_terminal_starts_below_the_bar() {

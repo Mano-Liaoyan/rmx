@@ -9,6 +9,7 @@ pub mod import_preview;
 pub mod new_connection;
 pub mod overlay;
 pub mod pane_bar;
+pub mod pane_facts;
 pub mod panels;
 pub mod prompt;
 pub mod quick_open;
@@ -40,6 +41,7 @@ pub use new_connection::{
 };
 pub use overlay::{PaneOverlay, notice_rect, overlay_rect, pane_notice, pane_overlay};
 pub use pane_bar::{PaneBarView, PaneStatus, pane_bar};
+pub use pane_facts::{Detail, FactTint, PaneFact, PaneSecurity, PaneStats, PaneTool};
 pub use panels::{Handle, Panels, Reveal, paint_pill, resize_handle};
 pub use prompt::{PromptField, PromptState, prompt_dialog};
 pub use quick_open::{QuickItem, QuickOpenState, quick_open, quick_open_body};
