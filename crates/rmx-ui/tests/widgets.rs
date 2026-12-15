@@ -1,5 +1,6 @@
 //! Widgets driven headlessly: synthetic pointer input in, actions out.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use egui::{Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Ui, pos2, vec2};
@@ -9,14 +10,16 @@ use rmx_ui::theme::{self, PANE_BAR_HEIGHT, STRIP_HEIGHT, TREE_ROW_HEIGHT};
 use rmx_ui::virtual_list::{self, window};
 use rmx_ui::widgets::tabs::{TAB_GAP, drop_index, preview_slot, slot_x, tab_width};
 use rmx_ui::widgets::{
-    ConnectionDraft, Detail, ImportPreviewState, ImportProblem, ImportRow, InheritedLogin,
+    ConnectionDraft, Detail, FileColumnView, FileKind, FileRow, FileSort, FileSortKey, FilesBody,
+    FilesKey, FilesState, FilesView, ImportPreviewState, ImportProblem, ImportRow, InheritedLogin,
     NewConnectionState, NodeKind, PaneBarView, PaneSecurity, PaneStats, PaneStatus, PaneTool,
     Panels, PromptState, QuickItem, QuickOpenState, Reveal, SettingsDraft, SettingsState,
     SettingsView, SyncDraft, TabStripState, TabView, TitleBarView, TreeModel, TreeNode, TreeState,
-    UpdateButton, UpdatesView, connection_tree, import_preview_dialog, new_connection_dialog,
-    pane_bar, prompt_dialog, quick_open, settings_dialog, tab_strip, title_bar,
+    UpdateButton, UpdatesView, connection_tree, file_head_point, file_row_point, files_pane,
+    import_preview_dialog, new_connection_dialog, pane_bar, prompt_dialog, quick_open,
+    settings_dialog, tab_strip, title_bar,
 };
-use rmx_ui::{NodeId, PaneId, Protocol, TabId, ThemeMode, ToolMenu, UiAction};
+use rmx_ui::{FileSide, NodeId, PaneId, Protocol, TabId, ThemeMode, ToolMenu, UiAction};
 
 const SCREEN: Rect = Rect { min: Pos2::ZERO, max: Pos2 { x: 1200., y: 800. } };
 
@@ -1297,4 +1300,56 @@ fn the_import_preview_creates_what_is_ticked_in_the_group_typed() {
     let action =
         harness.frame(vec![key(egui::Key::Escape)], |_| import_preview_dialog(&ctx, &mut state));
     assert_eq!(action, Some(UiAction::PromptCancel));
+}
+
+fn files_view<'a>(rows: &'a Arc<Vec<FileRow>>, other: &'a Arc<Vec<FileRow>>) -> FilesView<'a> {
+    let column =
+        |side, rows| FileColumnView { side, title: "", path: "/", rows, busy: false, error: None };
+    FilesView {
+        pane: PaneId(1),
+        columns: [column(FileSide::Local, rows), column(FileSide::Remote, other)],
+        transfers: &[],
+        policy: 0,
+        body: FilesBody::Columns,
+    }
+}
+
+#[test]
+fn a_click_on_a_head_sorts_its_column_and_another_click_turns_it_round() {
+    let sizes = [("a", 4), ("b", 1), ("c", 2), ("d", 3)];
+    let file = |(name, size)| FileRow::new(name, FileKind::File, Some(size), None);
+    let rows = Arc::new(sizes.into_iter().map(file).collect::<Vec<_>>());
+    let other = Arc::new(vec![file(("y", 1)), file(("x", 2))]);
+    let view = files_view(&rows, &other);
+    let mut state = FilesState::default();
+    let mut panels = Panels::default();
+    let mut harness = Harness::new();
+    let mut click = |harness: &mut Harness, state: &mut FilesState, at, modifiers| {
+        let mut draw = |ui: &mut Ui| {
+            files_pane(ui, SCREEN, &view, true, state, &mut panels, &mut Vec::new());
+            None::<()>
+        };
+        harness.frame(vec![Event::ModifiersChanged(modifiers)], &mut draw);
+        harness.click(at, &mut draw);
+    };
+    let size = file_head_point(SCREEN, FileSide::Local, FileSortKey::Size, &Panels::default());
+    let row = |index| file_row_point(SCREEN, FileSide::Local, index, &Panels::default());
+
+    // Smallest first: a shift-click takes in the rows as shown, not as listed.
+    click(&mut harness, &mut state, size, Modifiers::NONE);
+    click(&mut harness, &mut state, row(0), Modifiers::NONE);
+    click(&mut harness, &mut state, row(1), Modifiers::SHIFT);
+    let mut selected = state.selected(FileSide::Local);
+    selected.sort();
+    assert_eq!(selected, [Arc::from("b"), Arc::from("c")]);
+
+    click(&mut harness, &mut state, size, Modifiers::NONE);
+    click(&mut harness, &mut state, row(0), Modifiers::NONE);
+    assert_eq!(state.selected(FileSide::Local), [Arc::from("a")], "largest first");
+    assert_eq!(state.sort(FileSide::Local), FileSort { key: FileSortKey::Size, descending: true });
+    assert_eq!(state.sort(FileSide::Remote), FileSort::default());
+
+    // The keyboard goes through the rows as shown too.
+    assert_eq!(state.key(FilesKey::End, false, &view), None);
+    assert_eq!(state.selected(FileSide::Local), [Arc::from("b")]);
 }
