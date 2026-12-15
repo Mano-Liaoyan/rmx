@@ -9,10 +9,10 @@
 
 use std::collections::BTreeMap;
 
-use rmx_rdp::{Compression, Connection, Effects, Experience, Quality, RdpConfig};
+use rmx_rdp::{AudioPlayback, Compression, Connection, Effects, Experience, Quality, RdpConfig};
 use rmx_ui::widgets::{
-    RDP_SCALES, RdpAdvanced, RdpColorDepth, RdpCompression, RdpConnection, RdpEffects, RdpPicture,
-    RdpQuality, parse_keyboard_layout,
+    RDP_SCALES, RdpAdvanced, RdpAudio, RdpColorDepth, RdpCompression, RdpConnection, RdpEffects,
+    RdpPicture, RdpQuality, parse_keyboard_layout,
 };
 
 /// What every key of these settings starts with.
@@ -28,6 +28,7 @@ const COMPRESSION: &str = "rdp.compression";
 const SCALE: &str = "rdp.scale";
 const POINTER: &str = "rdp.pointer";
 const CLIPBOARD: &str = "rdp.clipboard";
+const AUDIO: &str = "rdp.audio";
 const KEYBOARD: &str = "rdp.keyboard";
 const CLIENT: &str = "rdp.client";
 const PROGRAM: &str = "rdp.program";
@@ -257,12 +258,15 @@ fn display(op: Op<'_>) {
     }
 }
 
-/// The clipboard, keyboard, client name and start program.
+/// The clipboard, sound, keyboard, client name and start program.
 fn session(op: Op<'_>) {
     let defaults = RdpAdvanced::default();
     match op {
         Op::Save { advanced, settings, .. } => {
             put_flag(settings, CLIPBOARD, advanced.clipboard, defaults.clipboard);
+            if advanced.audio == RdpAudio::Off {
+                put(settings, AUDIO, "off");
+            }
             put_text(settings, KEYBOARD, &advanced.keyboard_layout);
             put_text(settings, CLIENT, &advanced.client_name);
             put_text(settings, PROGRAM, &advanced.start_program);
@@ -270,6 +274,8 @@ fn session(op: Op<'_>) {
         },
         Op::Load { settings, advanced } => {
             advanced.clipboard = flag(settings, CLIPBOARD, defaults.clipboard);
+            advanced.audio =
+                if get(settings, AUDIO) == Some("off") { RdpAudio::Off } else { defaults.audio };
             advanced.keyboard_layout = text(settings, KEYBOARD);
             advanced.client_name = text(settings, CLIENT);
             advanced.start_program = text(settings, PROGRAM);
@@ -277,6 +283,10 @@ fn session(op: Op<'_>) {
         },
         Op::Apply { advanced, config, .. } => {
             config.channels.clipboard.enabled = advanced.clipboard;
+            config.channels.audio.playback = match advanced.audio {
+                RdpAudio::Here => AudioPlayback::Here,
+                RdpAudio::Off => AudioPlayback::Off,
+            };
             if let Some(layout) = parse_keyboard_layout(&advanced.keyboard_layout) {
                 config.keyboard_layout = layout;
             }
@@ -398,6 +408,7 @@ mod tests {
             scale: 150,
             local_cursor: false,
             clipboard: false,
+            audio: RdpAudio::Off,
             keyboard_layout: "0x0407".to_owned(),
             client_name: "laptop".to_owned(),
             start_program: r"C:\Tools\app.exe --flag".to_owned(),
@@ -515,5 +526,31 @@ mod tests {
         let off = RdpAdvanced { h264: false, ..RdpAdvanced::default() };
         apply(RdpQuality::Balanced, &off, &mut config);
         assert!(!config.channels.graphics_pipeline.h264);
+    }
+
+    #[test]
+    fn where_the_sound_plays_is_saved_and_reaches_the_config() {
+        for (audio, saved, playback) in [
+            (RdpAudio::Here, None, AudioPlayback::Here),
+            (RdpAudio::Off, Some("off"), AudioPlayback::Off),
+        ] {
+            let advanced = RdpAdvanced { audio, ..RdpAdvanced::default() };
+            let mut settings = BTreeMap::new();
+            save(&advanced, RdpQuality::Balanced, &mut settings);
+            assert_eq!(settings.get("rdp.audio").map(String::as_str), saved, "{audio:?}");
+            assert_eq!(load(&settings).audio, audio);
+            let mut config = config();
+            apply(RdpQuality::Balanced, &advanced, &mut config);
+            assert_eq!(config.channels.audio.playback, playback, "{audio:?}");
+        }
+    }
+
+    #[test]
+    fn sound_plays_here_unless_saved_otherwise() {
+        assert_eq!(RdpAdvanced::default().audio, RdpAudio::Here);
+        for value in ["loud", "remote"] {
+            let settings = BTreeMap::from([("rdp.audio".to_owned(), value.to_owned())]);
+            assert_eq!(load(&settings).audio, RdpAudio::Here, "{value}");
+        }
     }
 }

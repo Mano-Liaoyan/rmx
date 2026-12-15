@@ -190,6 +190,20 @@ impl fmt::Debug for RdpGateway {
     }
 }
 
+/// Where a session's sound plays. Playing it on the remote computer goes between the two once
+/// the connector can ask the server for that (`INFO_REMOTECONSOLEAUDIO`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RdpAudio {
+    /// On this computer.
+    #[default]
+    Here,
+    Off,
+}
+
+/// The sound row's choices, in order.
+const AUDIO_CHOICES: [(RdpAudio, &str); 2] =
+    [(RdpAudio::Here, "Play here"), (RdpAudio::Off, "Off")];
+
 /// How large the remote desktop draws its interface, in percent.
 pub const RDP_SCALES: [u32; 5] = [100, 125, 150, 175, 200];
 
@@ -209,6 +223,7 @@ pub struct RdpAdvanced {
     /// Show the remote pointer as the local cursor, rather than in the picture.
     pub local_cursor: bool,
     pub clipboard: bool,
+    pub audio: RdpAudio,
     /// A Windows keyboard layout identifier such as `0x0407`; empty for US English.
     pub keyboard_layout: String,
     /// The name the server is told this computer has; empty for the default.
@@ -230,6 +245,7 @@ impl Default for RdpAdvanced {
             scale: 100,
             local_cursor: true,
             clipboard: true,
+            audio: RdpAudio::Here,
             keyboard_layout: String::new(),
             client_name: String::new(),
             start_program: String::new(),
@@ -406,11 +422,16 @@ fn display(ui: &mut Ui, rdp: &mut RdpAdvanced) {
     }
 }
 
-/// The clipboard, keyboard, client name and start program.
+/// The clipboard, sound, keyboard, client name and start program.
 fn session(ui: &mut Ui, rdp: &mut RdpAdvanced) {
     section(ui);
     heading(ui, "Session");
     ticks(ui, "ra-session", &mut [(&mut rdp.clipboard, "Share the clipboard")]);
+    let at = AUDIO_CHOICES.iter().position(|&(audio, _)| audio == rdp.audio).unwrap_or(0);
+    let options = AUDIO_CHOICES.map(|(_, label)| label);
+    if let Some(picked) = choice(ui, "Sound", "ra-audio", &options, at) {
+        rdp.audio = AUDIO_CHOICES[picked].0;
+    }
     text_row(ui, "ra-keyboard", "Keyboard", &mut rdp.keyboard_layout, "0x0409, US English");
     text_row(ui, "ra-client", "Client name", &mut rdp.client_name, "rmx");
     text_row(ui, "ra-program", "Start program", &mut rdp.start_program, "The desktop");
@@ -469,5 +490,12 @@ mod tests {
             assert!(quality.preset().is_some(), "{quality:?}");
         }
         assert_eq!(RdpQuality::Custom.preset(), None);
+    }
+
+    /// Sound plays here or nowhere: leaving it on the remote needs a flag the connector cannot
+    /// send yet.
+    #[test]
+    fn sound_plays_here_or_not_at_all() {
+        assert_eq!(AUDIO_CHOICES, [(RdpAudio::Here, "Play here"), (RdpAudio::Off, "Off")]);
     }
 }

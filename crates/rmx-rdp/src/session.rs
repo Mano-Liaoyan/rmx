@@ -667,9 +667,10 @@ mod tests {
     use ironrdp_displaycontrol::client::DisplayControlClient;
     use ironrdp_dvc::DrdynvcClient;
     use ironrdp_egfx::client::GraphicsPipelineClient;
+    use ironrdp_rdpsnd::client::RdpsndDvc;
 
     use super::*;
-    use crate::Quality;
+    use crate::{AudioPlayback, Quality};
 
     fn config(quality: Quality) -> Config {
         let mut config = RdpConfig::new("host", "user", "secret", (800, 600), [0; 32]);
@@ -765,11 +766,29 @@ mod tests {
             .map(|channel| channel.channel_name().as_str().unwrap_or_default().to_owned())
             .collect();
         statics.sort();
-        assert_eq!(statics, ["cliprdr", "drdynvc"]);
+        assert_eq!(statics, ["cliprdr", "drdynvc", "rdpsnd"]);
 
         let dynamic = connector.get_static_channel_processor::<DrdynvcClient>().unwrap();
         assert!(dynamic.has_registered_dvc::<DisplayControlClient>());
         assert!(dynamic.has_registered_dvc::<GraphicsPipelineClient>());
         assert!(connector.config.support_dyn_vc_gfx_protocol);
+    }
+
+    /// Sound is redirected only when it plays here; otherwise the server is told not to send it.
+    #[test]
+    fn audio_channels_are_registered_only_when_playing_here() {
+        for (playback, plays_here) in [(AudioPlayback::Here, true), (AudioPlayback::Off, false)] {
+            let mut rdp = RdpConfig::new("host", "user", "secret", (800, 600), [0; 32]);
+            rdp.channels.audio.playback = playback;
+            let mut connector = connector(&rdp, &channels::Active::new(&rdp)).unwrap();
+            let rdpsnd = connector
+                .static_channels
+                .values()
+                .any(|channel| channel.channel_name().as_str() == Some("rdpsnd"));
+            assert_eq!(rdpsnd, plays_here, "{playback:?}");
+            let dynamic = connector.get_static_channel_processor::<DrdynvcClient>().unwrap();
+            assert_eq!(dynamic.has_registered_dvc::<RdpsndDvc>(), plays_here, "{playback:?}");
+            assert_eq!(connector.config.enable_audio_playback, plays_here, "{playback:?}");
+        }
     }
 }

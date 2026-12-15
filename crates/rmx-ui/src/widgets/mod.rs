@@ -49,8 +49,8 @@ pub use panels::{Handle, Panels, Reveal, paint_pill, resize_handle};
 pub use prompt::{PromptField, PromptState, prompt_dialog};
 pub use quick_open::{QuickItem, QuickOpenState, quick_open, quick_open_body};
 pub use rdp_advanced::{
-    RDP_SCALES, RdpAdvanced, RdpColorDepth, RdpCompression, RdpConnection, RdpEffects, RdpGateway,
-    RdpPicture, parse_keyboard_layout,
+    RDP_SCALES, RdpAdvanced, RdpAudio, RdpColorDepth, RdpCompression, RdpConnection, RdpEffects,
+    RdpGateway, RdpPicture, parse_keyboard_layout,
 };
 pub use settings::{
     SettingsDraft, SettingsState, SettingsView, SyncDraft, SyncKind, UpdatesView, settings_dialog,
