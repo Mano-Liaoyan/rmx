@@ -29,8 +29,9 @@ pub use controls::{
 };
 pub use empty::empty_state;
 pub use files::{
-    CONFLICT_POLICIES, FileColumnView, FileKind, FileRow, FilesKey, FilesState, FilesView,
-    TransferRow, TransferRowState, file_row_point, files_edges, files_fold_point, files_pane,
+    CONFLICT_POLICIES, FileColumnView, FileKind, FileRow, FileSort, FileSortKey, FilesKey,
+    FilesState, FilesView, TransferRow, TransferRowState, file_head_point, file_row_point,
+    files_edges, files_fold_point, files_pane,
 };
 pub use host_key::{HostKeyStatus, HostKeyView, host_key_body, host_key_dialog};
 pub use import_preview::{ImportPreviewState, ImportProblem, ImportRow, import_preview_dialog};

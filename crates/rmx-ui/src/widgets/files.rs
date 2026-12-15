@@ -3,8 +3,9 @@
 //! Only the rows on screen exist as widgets, however long the listing: a column lays out 40 rows
 //! whether the directory holds 40 or 100,000, and sizes and dates are formatted for those alone.
 
+use std::cmp::Ordering;
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::SystemTime;
 
 use egui::{
@@ -87,13 +88,47 @@ impl FileRow {
     }
 }
 
+/// What a column can be sorted by: one of its heads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FileSortKey {
+    #[default]
+    Name,
+    Size,
+    Modified,
+}
+
+/// How a column is sorted. Directories come first either way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FileSort {
+    pub key: FileSortKey,
+    pub descending: bool,
+}
+
+impl FileSort {
+    /// Which of `a` and `b` comes first.
+    fn compare(self, a: &FileRow, b: &FileRow) -> Ordering {
+        let by_name = || (&a.sort, &a.name).cmp(&(&b.sort, &b.name));
+        // Only a file's size is shown, so only a file's size sorts it.
+        let size = |row: &FileRow| row.size.filter(|_| row.kind == FileKind::File);
+        let key = match self.key {
+            FileSortKey::Name => by_name(),
+            FileSortKey::Size => size(a).cmp(&size(b)),
+            FileSortKey::Modified => a.modified.cmp(&b.modified),
+        };
+        let key = if self.descending { key.reverse() } else { key };
+        let file = |row: &FileRow| row.kind != FileKind::Dir;
+        file(a).cmp(&file(b)).then(key).then_with(by_name)
+    }
+}
+
 /// What a column shows.
 #[derive(Clone, Copy, Debug)]
 pub struct FileColumnView<'a> {
     pub side: FileSide,
     pub title: &'a str,
     pub path: &'a str,
-    pub rows: &'a [FileRow],
+    /// In the order listed, which is by name with directories first.
+    pub rows: &'a Arc<Vec<FileRow>>,
     pub busy: bool,
     pub error: Option<&'a str>,
 }
@@ -168,6 +203,38 @@ struct SideState {
     typed: String,
     shown: String,
     thumb_grab: Option<f32>,
+    sort: FileSort,
+    /// Where in the listing each row shown is, unless it is shown as listed. Worked out when the
+    /// listing or the sort changes, not every frame.
+    order: Vec<u32>,
+    /// The listing `order` is for: held weakly, so that no other listing can take its place.
+    sorted: Weak<Vec<FileRow>>,
+}
+
+impl SideState {
+    /// Sort `rows` as asked, unless that is done already.
+    fn sync(&mut self, rows: &Arc<Vec<FileRow>>) {
+        if std::ptr::eq(self.sorted.as_ptr(), Arc::as_ptr(rows)) {
+            return;
+        }
+        self.sorted = Arc::downgrade(rows);
+        self.order.clear();
+        // The listing comes sorted by name already.
+        if self.sort == FileSort::default() {
+            return;
+        }
+        let sort = self.sort;
+        self.order.extend(0..rows.len() as u32);
+        self.order.sort_unstable_by(|&a, &b| sort.compare(&rows[a as usize], &rows[b as usize]));
+    }
+
+    /// The row shown at `at`, once synced with `rows`.
+    fn row<'r>(&self, rows: &'r [FileRow], at: usize) -> Option<&'r FileRow> {
+        if self.order.is_empty() {
+            return rows.get(at);
+        }
+        self.order.get(at).and_then(|&index| rows.get(index as usize))
+    }
 }
 
 #[derive(Debug)]
@@ -208,9 +275,9 @@ impl FilesState {
         }
         self.keyboard_used |= key != FilesKey::Escape;
         let side = self.active_side();
-        let column = &view.columns[side.index()];
-        let rows = column.rows;
+        let rows = view.columns[side.index()].rows;
         let state = &mut self.sides[side.index()];
+        state.sync(rows);
         let last = rows.len().saturating_sub(1);
         state.cursor = state.cursor.min(last);
         let page = ((state.viewport / ROW) as usize).saturating_sub(1).max(1);
@@ -222,7 +289,7 @@ impl FilesState {
             FilesKey::Home => 0,
             FilesKey::End => last,
             FilesKey::Open => {
-                let row = rows.get(state.cursor).filter(|row| row.openable())?;
+                let row = state.row(rows, state.cursor).filter(|row| row.openable())?;
                 return Some(FilesAction::Open { side, name: row.name.clone() });
             },
             FilesKey::Back => return Some(FilesAction::Up { side }),
@@ -233,14 +300,14 @@ impl FilesState {
             FilesKey::Escape => return None,
             FilesKey::Copy => {
                 let names: Vec<Arc<str>> = if state.selected.is_empty() {
-                    rows.get(state.cursor).map(|row| row.name.clone()).into_iter().collect()
+                    state.row(rows, state.cursor).map(|row| row.name.clone()).into_iter().collect()
                 } else {
                     state.selected.iter().cloned().collect()
                 };
                 return (!names.is_empty()).then_some(FilesAction::Transfer { from: side, names });
             },
         };
-        let row = rows.get(target)?;
+        let row = state.row(rows, target)?;
         if !extend {
             state.selected.clear();
         }
@@ -315,7 +382,21 @@ impl FilesState {
         Some(if side == FileSide::Local { (here, there) } else { (there, here) })
     }
 
-    /// Forget what was selected and scrolled in the column: it shows another directory now.
+    /// How the column is sorted.
+    pub fn sort(&self, side: FileSide) -> FileSort {
+        self.sides[side.index()].sort
+    }
+
+    /// Sort the column by `key`, the other way round if it already is.
+    fn sort_by(&mut self, side: FileSide, key: FileSortKey) {
+        let state = &mut self.sides[side.index()];
+        let descending = state.sort.key == key && !state.sort.descending;
+        state.sort = FileSort { key, descending };
+        state.sorted = Weak::new();
+    }
+
+    /// Forget what was selected and scrolled in the column, but not how it is sorted: it shows
+    /// another directory now.
     pub fn reset_side(&mut self, side: FileSide) {
         let state = &mut self.sides[side.index()];
         state.scroll = 0.;
@@ -355,6 +436,58 @@ fn queue_height(area: Rect, panels: &Panels) -> f32 {
 
 fn rows_rect(column: Rect) -> Rect {
     Rect::from_min_max(pos2(column.left(), column.top() + BAR + HEAD), column.max)
+}
+
+/// Where the heads of a column sit.
+fn head_rect(column: Rect) -> Rect {
+    Rect::from_min_size(pos2(column.left(), column.top() + BAR), vec2(column.width(), HEAD))
+}
+
+/// Where in a column's heads the names, sizes and dates and the edges between them are.
+#[derive(Clone, Copy)]
+struct Heads {
+    name_x: f32,
+    /// How wide the sizes and dates can be together.
+    room: f32,
+    date_w: f32,
+    size_w: f32,
+    size_right: f32,
+    date_x: f32,
+    size_edge: f32,
+    date_edge: f32,
+}
+
+fn heads(head: Rect, panels: &Panels) -> Heads {
+    // However the columns are resized, the names keep some room.
+    let name_x = head.left() + 34.;
+    let room = (head.right() - 18. - name_x - NAME_MIN).max(SIZE_MIN + DATE_MIN);
+    let date_w = panels.files_date.clamp(DATE_MIN, (room - SIZE_MIN).max(DATE_MIN));
+    let size_w = panels.files_size.clamp(SIZE_MIN, (room - date_w).max(SIZE_MIN));
+    let (size_right, date_x) = (head.right() - date_w - 14., head.right() - date_w - 4.);
+    let (size_edge, date_edge) = (size_right - size_w - 6., date_x - 5.);
+    Heads { name_x, room, date_w, size_w, size_right, date_x, size_edge, date_edge }
+}
+
+/// The part of `head` that sorts by `key`: all of it between the edges.
+fn head_cell(head: Rect, heads: &Heads, key: FileSortKey) -> Rect {
+    let Heads { size_edge, date_edge, .. } = *heads;
+    let (left, right) = match key {
+        FileSortKey::Name => (head.left(), size_edge - 3.),
+        FileSortKey::Size => (size_edge + 3., date_edge - 3.),
+        FileSortKey::Modified => (date_edge + 3., head.right()),
+    };
+    Rect::from_min_max(pos2(left, head.top()), pos2(right.max(left), head.bottom() - 1.))
+}
+
+/// Where the pointer goes to sort a column by `key`, for driving the pane from a script.
+pub fn file_head_point(
+    area: Rect,
+    side: FileSide,
+    key: FileSortKey,
+    panels: &Panels,
+) -> egui::Pos2 {
+    let head = head_rect(column_rect(area, side, panels));
+    head_cell(head, &heads(head, panels), key).center()
 }
 
 /// Where the pointer goes to reach row `index` of a column, in points, for driving the pane from a
@@ -485,31 +618,46 @@ fn show_column(
     }
     hline(ui.painter(), bar.left(), bar.right(), bar.bottom() - 1., p.border);
 
-    // The heads of the columns.
-    let head = Rect::from_min_size(pos2(rect.left(), bar.bottom()), vec2(rect.width(), HEAD));
+    // The heads of the columns, which sort the rows.
+    let head = head_rect(rect);
+    let layout = heads(head, panels);
+    let Heads { name_x, room, date_w, size_w, size_right, date_x, size_edge, date_edge } = layout;
     let font = fonts::regular(TEXT_XS);
-    let name_x = head.left() + 34.;
-    let room = (head.right() - 18. - name_x - NAME_MIN).max(SIZE_MIN + DATE_MIN);
-    let date_w = panels.files_date.clamp(DATE_MIN, (room - SIZE_MIN).max(DATE_MIN));
-    let size_w = panels.files_size.clamp(SIZE_MIN, (room - date_w).max(SIZE_MIN));
-    let (size_right, date_x) = (head.right() - date_w - 14., head.right() - date_w - 4.);
-    let text = |at: egui::Pos2, align: Align2, label: &str| {
-        ui.painter().text(at, align, label, font.clone(), p.muted_fg);
-    };
-    text(pos2(name_x, head.center().y), Align2::LEFT_CENTER, "Name");
-    text(pos2(size_right, head.center().y), Align2::RIGHT_CENTER, "Size");
-    text(pos2(date_x, head.center().y), Align2::LEFT_CENTER, "Modified");
+    let keys = [FileSortKey::Name, FileSortKey::Size, FileSortKey::Modified];
+    let hovered = keys.map(|key| {
+        let cell = head_cell(head, &layout, key);
+        let response = ui.interact(cell, id.with(("head", key as u8)), Sense::click());
+        if response.clicked() {
+            state.sort_by(side, key);
+        }
+        response.hovered()
+    });
+    let sort = state.sides[side.index()].sort;
+    for (key, hovered) in keys.into_iter().zip(hovered) {
+        let (label, x, align) = match key {
+            FileSortKey::Name => ("Name", name_x, Align2::LEFT_CENTER),
+            FileSortKey::Size => ("Size", size_right, Align2::RIGHT_CENTER),
+            FileSortKey::Modified => ("Modified", date_x, Align2::LEFT_CENTER),
+        };
+        let color = if sort.key == key || hovered { p.foreground } else { p.muted_fg };
+        let at = pos2(x, head.center().y);
+        let text = ui.painter().text(at, align, label, font.clone(), color);
+        if sort.key == key {
+            let glyph = if sort.descending { icons::ARROW_DOWN } else { icons::ARROW_UP };
+            let x =
+                if align == Align2::RIGHT_CENTER { text.left() - 8. } else { text.right() + 8. };
+            icon(ui.painter(), pos2(x, head.center().y), glyph, 10., p.muted_fg);
+        }
+    }
     hline(ui.painter(), head.left(), head.right(), head.bottom() - 1., p.border);
 
     // The edges between the heads move the columns; they are the same in both columns.
     let band =
         |x: f32| Rect::from_min_max(pos2(x - 3., head.top()), pos2(x + 3., head.bottom() - 1.));
-    let date_edge = date_x - 5.;
     let date = resize_handle(ui, band(date_edge), id.with("edge-date"), true, date_edge);
     if let Some(x) = date.to {
         panels.files_date = (head.right() - x - 9.).clamp(DATE_MIN, (room - size_w).max(DATE_MIN));
     }
-    let size_edge = size_right - size_w - 6.;
     let size = resize_handle(ui, band(size_edge), id.with("edge-size"), true, size_edge);
     if let Some(x) = size.to {
         panels.files_size = (size_right - 6. - x).clamp(SIZE_MIN, (room - date_w).max(SIZE_MIN));
@@ -530,6 +678,7 @@ fn show_column(
     let viewport = rows.height();
     let hovered = ui.rect_contains_pointer(rows);
     let side_state = &mut state.sides[side.index()];
+    side_state.sync(view.rows);
     side_state.viewport = viewport;
     if hovered {
         side_state.scroll -= f64::from(ui.input(|i| i.smooth_scroll_delta.y));
@@ -545,7 +694,8 @@ fn show_column(
         let pos = empty.interact_pointer_pos().unwrap_or(rows.center());
         actions.push(UiAction::FilesMenu { pane, side, name: None, pos });
     }
-    for (index, row) in view.rows.iter().enumerate().take(visible.end).skip(visible.first) {
+    for index in visible.first..visible.end {
+        let Some(row) = state.sides[side.index()].row(view.rows, index) else { break };
         let y = rows.top() + visible.top + (index - visible.first) as f32 * ROW;
         let row_rect =
             Rect::from_min_size(pos2(rows.left() + 4., y), vec2(rows.width() - 12., ROW));
@@ -600,10 +750,10 @@ fn show_column(
         if response.double_clicked() && row.openable() {
             actions.push(UiAction::Files(pane, FilesAction::Open { side, name: row.name.clone() }));
         } else if response.clicked() {
-            clicked = Some(index);
+            clicked = Some((index, row.name.clone()));
         }
         if response.drag_started() {
-            drag_row = Some(index);
+            drag_row = Some((index, row.name.clone()));
         }
         if response.secondary_clicked() {
             let side_state = &mut state.sides[side.index()];
@@ -618,17 +768,18 @@ fn show_column(
         }
     }
 
-    if let Some(index) = clicked {
+    if let Some((index, name)) = clicked {
         let modifiers = ui.input(|i| i.modifiers);
         state.keyboard_used = false;
         state.second_active = side == FileSide::Remote;
         let side_state = &mut state.sides[side.index()];
         side_state.cursor = index;
-        let name = view.rows[index].name.clone();
         if modifiers.shift {
             let anchor = side_state.anchor.unwrap_or(index).min(len.saturating_sub(1));
             let (low, high) = (anchor.min(index), anchor.max(index));
-            side_state.selected = view.rows[low..=high].iter().map(|r| r.name.clone()).collect();
+            let range = (low..=high).filter_map(|at| side_state.row(view.rows, at));
+            let selected = range.map(|row| row.name.clone()).collect();
+            side_state.selected = selected;
         } else if modifiers.command || modifiers.ctrl {
             if !side_state.selected.remove(&name) {
                 side_state.selected.insert(name);
@@ -641,9 +792,8 @@ fn show_column(
         }
     }
 
-    if let Some(index) = drag_row {
+    if let Some((index, name)) = drag_row {
         let side_state = &mut state.sides[side.index()];
-        let name = view.rows[index].name.clone();
         if !side_state.selected.contains(&name) {
             side_state.selected.clear();
             side_state.selected.insert(name);
@@ -1093,12 +1243,16 @@ mod tests {
         assert!(state.selected(FileSide::Remote).is_empty());
     }
 
-    fn listing(count: usize) -> Vec<FileRow> {
+    static EMPTY: std::sync::LazyLock<Arc<Vec<FileRow>>> = std::sync::LazyLock::new(Arc::default);
+
+    fn listing(count: usize) -> Arc<Vec<FileRow>> {
         let kind = |i| if i == 1 { FileKind::Dir } else { FileKind::File };
-        (0..count).map(|i| FileRow::new(&format!("f{i}"), kind(i), Some(1), None)).collect()
+        Arc::new(
+            (0..count).map(|i| FileRow::new(&format!("f{i}"), kind(i), Some(1), None)).collect(),
+        )
     }
 
-    fn view<'a>(rows: &'a [FileRow], other: &'a [FileRow]) -> FilesView<'a> {
+    fn view<'a>(rows: &'a Arc<Vec<FileRow>>, other: &'a Arc<Vec<FileRow>>) -> FilesView<'a> {
         let column = |side, rows| FileColumnView {
             side,
             title: "",
@@ -1119,7 +1273,7 @@ mod tests {
     #[test]
     fn arrows_move_a_single_selection_and_shift_extends_it() {
         let rows = listing(5);
-        let view = view(&rows, &[]);
+        let view = view(&rows, &EMPTY);
         let mut state = FilesState::default();
         state.key(FilesKey::Down, false, &view);
         assert_eq!(state.selected(FileSide::Local), [Arc::from("f1")]);
@@ -1140,7 +1294,7 @@ mod tests {
     #[test]
     fn enter_opens_what_the_cursor_is_on_and_backspace_goes_up() {
         let rows = listing(3);
-        let view = view(&rows, &[]);
+        let view = view(&rows, &EMPTY);
         let mut state = FilesState::default();
         let side = FileSide::Local;
         assert_eq!(
@@ -1176,7 +1330,7 @@ mod tests {
     #[test]
     fn the_cursor_stays_in_view_of_a_huge_listing() {
         let rows = listing(100_000);
-        let view = view(&rows, &[]);
+        let view = view(&rows, &EMPTY);
         let mut state = FilesState::default();
         state.sides[0].viewport = ROW * 10.;
         state.key(FilesKey::End, false, &view);
@@ -1186,8 +1340,80 @@ mod tests {
         state.key(FilesKey::PageUp, false, &view);
         assert_eq!(state.sides[0].cursor, 99_990);
         // An empty listing has nowhere to go, and does not panic.
-        let empty = super::tests::view(&[], &[]);
+        let empty = super::tests::view(&EMPTY, &EMPTY);
         assert_eq!(FilesState::default().key(FilesKey::Down, false, &empty), None);
+    }
+
+    /// Files `f0` to `f{count - 1}`, each smaller than the one before, and a directory listed last.
+    fn sized(count: usize) -> Arc<Vec<FileRow>> {
+        let file = |i: usize| {
+            let modified = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(i as u64);
+            FileRow::new(&format!("f{i}"), FileKind::File, Some((count - i) as u64), Some(modified))
+        };
+        let mut rows: Vec<FileRow> = (0..count).map(file).collect();
+        rows.push(FileRow::new("zdir", FileKind::Dir, Some(4096), None));
+        Arc::new(rows)
+    }
+
+    /// The rows the first column shows first, second and last, found with the keyboard.
+    fn ends(state: &mut FilesState, view: &FilesView<'_>) -> [Arc<str>; 3] {
+        let mut at = |key| {
+            state.key(key, false, view);
+            state.selected(FileSide::Local).pop().expect("a row")
+        };
+        let first = at(FilesKey::Home);
+        let second = at(FilesKey::Down);
+        [first, second, at(FilesKey::End)]
+    }
+
+    #[test]
+    fn a_huge_listing_sorts_by_size_either_way_with_directories_first() {
+        let rows = sized(100_000);
+        let view = view(&rows, &EMPTY);
+        let mut state = FilesState::default();
+        assert_eq!(ends(&mut state, &view), ["f0".into(), "f1".into(), "zdir".into()], "as listed");
+
+        state.sort_by(FileSide::Local, FileSortKey::Size);
+        assert_eq!(ends(&mut state, &view), ["zdir".into(), "f99999".into(), "f0".into()]);
+        state.sort_by(FileSide::Local, FileSortKey::Size);
+        assert_eq!(ends(&mut state, &view), ["zdir".into(), "f0".into(), "f99999".into()]);
+        assert_eq!(
+            state.sort(FileSide::Local),
+            FileSort { key: FileSortKey::Size, descending: true }
+        );
+        assert_eq!(state.sort(FileSide::Remote), FileSort::default(), "each column has its own");
+    }
+
+    #[test]
+    fn a_huge_listing_sorts_by_time_and_by_name_backwards() {
+        let rows = sized(100_000);
+        let view = view(&rows, &EMPTY);
+        let mut state = FilesState::default();
+        state.sort_by(FileSide::Local, FileSortKey::Modified);
+        assert_eq!(ends(&mut state, &view), ["zdir".into(), "f0".into(), "f99999".into()]);
+        state.sort_by(FileSide::Local, FileSortKey::Name);
+        assert_eq!(state.sort(FileSide::Local), FileSort::default(), "a new key starts ascending");
+        state.sort_by(FileSide::Local, FileSortKey::Name);
+        assert_eq!(ends(&mut state, &view), ["zdir".into(), "f99999".into(), "f0".into()]);
+    }
+
+    #[test]
+    fn the_sort_outlives_a_new_directory_and_follows_a_new_listing() {
+        let mut state = FilesState::default();
+        let first = sized(3);
+        state.sort_by(FileSide::Local, FileSortKey::Size);
+        assert_eq!(ends(&mut state, &view(&first, &EMPTY))[1], "f2".into());
+
+        state.reset_side(FileSide::Local);
+        // The same number of rows, in a listing whose sizes run the other way.
+        let rows = (0..3).map(|i| FileRow::new(&format!("g{i}"), FileKind::File, Some(i), None));
+        let second = Arc::new(rows.chain([FileRow::new("d", FileKind::Dir, None, None)]).collect());
+        drop(first);
+        assert_eq!(
+            ends(&mut state, &view(&second, &EMPTY)),
+            ["d".into(), "g0".into(), "g2".into()]
+        );
+        assert_eq!(state.sort(FileSide::Local).key, FileSortKey::Size);
     }
 
     #[test]
@@ -1225,10 +1451,10 @@ mod tests {
     #[test]
     fn what_to_compare_is_the_selection_or_the_file_of_the_same_name() {
         let rows = listing(3);
-        let other = vec![
+        let other = Arc::new(vec![
             FileRow::new("f0", FileKind::File, None, None),
             FileRow::new("other", FileKind::File, None, None),
-        ];
+        ]);
         let view = view(&rows, &other);
         let mut state = FilesState::default();
         assert_eq!(state.compare_pair(&view, None), None, "nothing is selected");
