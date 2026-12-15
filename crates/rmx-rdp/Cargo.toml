@@ -19,6 +19,9 @@ ironrdp-egfx = "0.5"
 ironrdp-graphics = "0.11"
 ironrdp-input = "0.9"
 ironrdp-pdu = { version = "0.11", features = ["std"] }
+ironrdp-rdpsnd = "0.11"
+# PCM only: the default features add Opus, through a bundled C library, and AAC on Windows.
+ironrdp-rdpsnd-native = { version = "0.8", default-features = false }
 ironrdp-session = "0.13"
 ironrdp-svc = "0.10"
 ironrdp-tokio = "0.12"

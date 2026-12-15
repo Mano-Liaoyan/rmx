@@ -33,7 +33,10 @@ use rmx_display::DisplayHandle;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, oneshot};
 
-pub use channels::{Channels, ClipboardOptions, DisplayControlOptions, GraphicsPipelineOptions};
+pub use channels::{
+    AudioOptions, AudioPlayback, Channels, ClipboardOptions, DisplayControlOptions,
+    GraphicsPipelineOptions,
+};
 pub use gateway::{GatewayConfig, GatewayStream, connect_gateway};
 
 /// How the server may authenticate the session.

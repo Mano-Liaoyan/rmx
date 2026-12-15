@@ -21,7 +21,7 @@ desktop-file-validate packaging/rmx.desktop
 nice -n 19 cargo build --release --locked -p rmx-app --features vendored-openssl
 
 # The dependency lists in deb-control and rmx.spec are written by hand from this set.
-expected="ld-linux-x86-64.so.2 libc.so.6 libfontconfig.so.1 libfreetype.so.6 libgcc_s.so.1 libm.so.6 libz.so.1"
+expected="ld-linux-x86-64.so.2 libasound.so.2 libc.so.6 libfontconfig.so.1 libfreetype.so.6 libgcc_s.so.1 libm.so.6 libz.so.1"
 needed=$(readelf -d "$binary" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | sort | xargs)
 if [ "$needed" != "$expected" ]; then
     echo "the binary links [$needed], the package metadata was written for [$expected]" >&2

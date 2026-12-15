@@ -4,6 +4,7 @@
 //! and what it does while the session runs. Adding one takes a module, a field in [`Channels`],
 //! and its lines in [`Active`]; the session itself is left alone.
 
+mod audio;
 mod clipboard;
 mod display_control;
 mod graphics_pipeline;
@@ -14,6 +15,7 @@ use ironrdp_session::{ActiveStage, ActiveStageOutput};
 use rmx_display::InputEvent;
 use tokio::sync::mpsc;
 
+pub use audio::{AudioOptions, AudioPlayback};
 pub use clipboard::ClipboardOptions;
 pub use display_control::DisplayControlOptions;
 pub use graphics_pipeline::GraphicsPipelineOptions;
@@ -24,6 +26,7 @@ use crate::outbox::Outbox;
 /// What each channel is asked to do, one field per channel.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Channels {
+    pub audio: AudioOptions,
     pub clipboard: ClipboardOptions,
     pub display_control: DisplayControlOptions,
     pub graphics_pipeline: GraphicsPipelineOptions,
@@ -32,6 +35,7 @@ pub struct Channels {
 impl Channels {
     /// Puts what the channels need into the connection's own settings.
     pub(crate) fn configure(&self, config: &mut Config) {
+        audio::configure(&self.audio, config);
         graphics_pipeline::configure(&self.graphics_pipeline, config);
     }
 }
@@ -75,6 +79,7 @@ impl Active {
         let mut dynamic = DrdynvcClient::new();
         self.display_control.register(&channels.display_control, &mut dynamic);
         graphics_pipeline::register(&channels.graphics_pipeline, &mut dynamic);
+        audio::register(&channels.audio, connector, &mut dynamic);
         connector.attach_static_channel(dynamic);
         self.clipboard.register(&channels.clipboard, connector);
     }

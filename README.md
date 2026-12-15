@@ -172,11 +172,11 @@ in and links the system's OpenSSL `libcrypto`.
 
 ```sh
 # openSUSE
-sudo zypper install gcc-c++ pkgconf-pkg-config fontconfig-devel freetype2-devel libopenssl-devel
+sudo zypper install gcc-c++ pkgconf-pkg-config fontconfig-devel freetype2-devel libopenssl-devel alsa-devel
 # Fedora
-sudo dnf install gcc-c++ pkgconf-pkg-config fontconfig-devel freetype-devel openssl-devel
+sudo dnf install gcc-c++ pkgconf-pkg-config fontconfig-devel freetype-devel openssl-devel alsa-lib-devel
 # Debian, Ubuntu
-sudo apt install build-essential pkg-config libfontconfig1-dev libfreetype-dev libssl-dev
+sudo apt install build-essential pkg-config libfontconfig1-dev libfreetype-dev libssl-dev libasound2-dev
 
 git clone https://github.com/Mano-Liaoyan/rmx.git
 cd rmx
