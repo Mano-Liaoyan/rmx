@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "py=python3; $py -c '' 2>/dev/null || py=python; \"$py\" \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/block-claude-attribution.py"
+          }
+        ]
+      }
+    ]
+  }
+}
