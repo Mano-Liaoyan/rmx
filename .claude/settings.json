@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/block-claude-attribution.py"
+            "command": "py=python3; $py -c '' 2>/dev/null || py=python; \"$py\" \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/block-claude-attribution.py"
           }
         ]
       }
