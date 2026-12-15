@@ -32,6 +32,10 @@ const KEYBOARD: &str = "rdp.keyboard";
 const CLIENT: &str = "rdp.client";
 const PROGRAM: &str = "rdp.program";
 const WORK_DIR: &str = "rdp.workdir";
+const GATEWAY: &str = "rdp.gateway";
+const GATEWAY_PORT: &str = "rdp.gateway.port";
+const GATEWAY_LOGIN: &str = "rdp.gateway.login";
+const GATEWAY_USER: &str = "rdp.gateway.user";
 
 const LINKS: [(RdpConnection, &str); 7] = [
     (RdpConnection::Modem, "modem"),
@@ -51,7 +55,7 @@ const COMPRESSIONS: [(RdpCompression, &str); 4] = [
 ];
 
 /// The groups of settings, in the form's order.
-const GROUPS: [fn(Op<'_>); 5] = [picture, graphics, display, session, devices];
+const GROUPS: [fn(Op<'_>); 6] = [picture, graphics, display, session, gateway, devices];
 
 type Settings = BTreeMap<String, String>;
 
@@ -287,6 +291,33 @@ fn session(op: Op<'_>) {
     }
 }
 
+/// The RD Gateway and how to log in to it. Its own password is kept in the vault, not here.
+fn gateway(op: Op<'_>) {
+    match op {
+        Op::Save { advanced, settings, .. } => {
+            let gateway = &advanced.gateway;
+            if gateway.host.trim().is_empty() {
+                return;
+            }
+            put_text(settings, GATEWAY, &gateway.host);
+            put_text(settings, GATEWAY_PORT, &gateway.port);
+            if gateway.own_login {
+                put(settings, GATEWAY_LOGIN, "own");
+                put_text(settings, GATEWAY_USER, &gateway.username);
+            }
+        },
+        Op::Load { settings, advanced } => {
+            let gateway = &mut advanced.gateway;
+            gateway.host = text(settings, GATEWAY);
+            gateway.port = text(settings, GATEWAY_PORT);
+            gateway.own_login = get(settings, GATEWAY_LOGIN) == Some("own");
+            gateway.username = text(settings, GATEWAY_USER);
+        },
+        // It is how the session's stream is had, which the session does not see.
+        Op::Apply { .. } => {},
+    }
+}
+
 /// The local devices a session hands the server. The device channels fill it in; none exists
 /// yet.
 fn devices(_op: Op<'_>) {}
@@ -318,6 +349,8 @@ fn experience(picture: &RdpPicture) -> Experience {
 
 #[cfg(test)]
 mod tests {
+    use rmx_ui::widgets::RdpGateway;
+
     use super::*;
 
     fn config() -> RdpConfig {
@@ -369,6 +402,13 @@ mod tests {
             client_name: "laptop".to_owned(),
             start_program: r"C:\Tools\app.exe --flag".to_owned(),
             work_dir: r"C:\Tools".to_owned(),
+            gateway: RdpGateway {
+                host: "gw.corp.example".to_owned(),
+                port: "8443".to_owned(),
+                own_login: true,
+                username: r"CORP\alice".to_owned(),
+                password: String::new(),
+            },
         };
         let mut settings = BTreeMap::from([("rdp.stale".to_owned(), "x".to_owned())]);
         save(&advanced, RdpQuality::Custom, &mut settings);
@@ -398,6 +438,45 @@ mod tests {
 
         apply(RdpQuality::Custom, &advanced, &mut config);
         assert_eq!(config.experience.map(|e| e.color_depth), Some(15));
+    }
+
+    #[test]
+    fn a_gateways_password_is_not_saved_with_the_settings() {
+        let gateway = RdpGateway {
+            host: "gw.corp.example".to_owned(),
+            own_login: true,
+            username: "alice".to_owned(),
+            password: "typed".to_owned(),
+            ..RdpGateway::default()
+        };
+        let advanced = RdpAdvanced { gateway, ..RdpAdvanced::default() };
+        let mut settings = BTreeMap::new();
+        save(&advanced, RdpQuality::Balanced, &mut settings);
+        assert!(!settings.values().any(|value| value.contains("typed")), "{settings:?}");
+        let gateway = load(&settings).gateway;
+        assert_eq!(
+            (gateway.host.as_str(), gateway.username.as_str()),
+            ("gw.corp.example", "alice")
+        );
+        assert!(gateway.own_login && gateway.password.is_empty());
+    }
+
+    #[test]
+    fn a_gateway_on_the_connections_login_keeps_no_user_of_its_own() {
+        let gateway = RdpGateway {
+            host: " gw ".to_owned(),
+            port: " ".to_owned(),
+            own_login: false,
+            username: "left over".to_owned(),
+            password: String::new(),
+        };
+        let advanced = RdpAdvanced { gateway, ..RdpAdvanced::default() };
+        let mut settings = BTreeMap::new();
+        save(&advanced, RdpQuality::Balanced, &mut settings);
+        assert_eq!(
+            load(&settings).gateway,
+            RdpGateway { host: "gw".to_owned(), ..RdpGateway::default() }
+        );
     }
 
     #[test]

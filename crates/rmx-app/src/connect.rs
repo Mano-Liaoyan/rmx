@@ -32,8 +32,8 @@ use rmx_transfer::{
 };
 use rmx_ui::Protocol;
 use rmx_ui::widgets::{
-    HostKeyStatus, PaneSecurity, PaneStats, PromptField, RdpQuality, RdpSecurity, ScaleChoice,
-    SessionLogging, VncColors, is_rustdesk_address,
+    HostKeyStatus, PaneSecurity, PaneStats, PromptField, RdpGateway, RdpQuality, RdpSecurity,
+    ScaleChoice, SessionLogging, VncColors, is_rustdesk_address,
 };
 use rmx_vault::{KnownHost, Tunnel};
 use tokio::net::TcpStream;
@@ -1360,6 +1360,86 @@ async fn judge_certificates<P: CertificateQuestion>(
     }
 }
 
+/// Where the RD Gateway `settings` name is, if they name one. It cannot be had through jump hosts:
+/// the gateway client dials it itself.
+fn rdp_gateway(
+    settings: &RdpGateway,
+    jumps: &[HostConfig],
+) -> Result<Option<(String, u16)>, String> {
+    let host = settings.host.trim();
+    if host.is_empty() {
+        return Ok(None);
+    }
+    if !jumps.is_empty() {
+        return Err("An RD Gateway cannot be reached through a jump host: \
+                    take one of them off this connection"
+            .to_owned());
+    }
+    let port = match settings.port.trim() {
+        "" => 443,
+        port => port.parse().map_err(|_| format!("{port} is not a port for the RD Gateway"))?,
+    };
+    Ok(Some((host.to_owned(), port)))
+}
+
+/// The user name, password and domain to give the RD Gateway: its own, or the connection's.
+fn gateway_login(
+    settings: &RdpGateway,
+    (user, password, domain): (&str, &str, Option<&str>),
+) -> (String, String, Option<String>) {
+    if settings.own_login {
+        (settings.username.trim().to_owned(), settings.password.clone(), None)
+    } else {
+        (user.to_owned(), password.to_owned(), domain.map(str::to_owned))
+    }
+}
+
+/// A stream to `server` through the RD Gateway at `gateway`, its certificate judged and pinned
+/// as an RDP server's is. `pin` carries a certificate accepted once over to the next try.
+async fn open_gateway(
+    reporter: &Reporter,
+    vault: &VaultHandle,
+    (gateway_host, gateway_port): (&str, u16),
+    (username, password, domain): (String, String, Option<String>),
+    pin: &mut Option<[u8; 32]>,
+    client_name: &str,
+    (host, port): (&str, u16),
+) -> Result<rmx_rdp::GatewayStream, RdpError> {
+    reporter.send(LinkEvent::Stage(format!("Reaching the RD Gateway {gateway_host}")));
+    let (prompts_tx, prompts) = mpsc::channel(1);
+    let certificate = match *pin {
+        Some(sha256) => CertificatePolicy::Pinned(sha256),
+        None => CertificatePolicy::Ask(prompts_tx),
+    };
+    let config = rmx_rdp::GatewayConfig {
+        host: gateway_host.to_owned(),
+        port: gateway_port,
+        username,
+        password,
+        domain,
+        certificate,
+        client_name: client_name.to_owned(),
+        connect_timeout: CONNECT_TIMEOUT,
+    };
+    let judge = judge_certificates(
+        reporter.clone(),
+        vault.clone(),
+        RDP_PIN_TYPE,
+        gateway_host.to_owned(),
+        gateway_port,
+        prompts,
+    );
+    let connect = rmx_rdp::connect_gateway(&config, host, port);
+    tokio::pin!(judge);
+    tokio::pin!(connect);
+    let stream = tokio::select! {
+        result = &mut connect => result,
+        () = &mut judge => connect.await,
+    }?;
+    *pin = Some(stream.certificate());
+    Ok(stream)
+}
+
 /// A desktop size RDP will take, nearest to what the pane has room for.
 fn rdp_size(pixels: (u32, u32)) -> (u16, u16) {
     let side = |length: u32| (length.clamp(MIN_DESKTOP, 8192) & !1) as u16;
@@ -1387,6 +1467,10 @@ async fn run_rdp(
     let Endpoint { host, port, user, password, domain } = endpoint;
     reporter.send(LinkEvent::Target(format!("{user}@{host}:{port}")));
     let mut password = password.map(|secret| secret.expose().to_owned());
+    let gateway = rdp_gateway(&rdp.gateway, &jumps)?;
+    // Its own login, with a password asked for when none is saved.
+    let mut gateway_settings = rdp.gateway.clone();
+    let mut gateway_pin = None;
 
     let setup = async {
         let tunnel = open_tunnel(reporter, jumps, vault.clone()).await?;
@@ -1427,7 +1511,54 @@ async fn run_rdp(
             config.domain = domain.clone();
             config.connect_timeout = CONNECT_TIMEOUT;
 
-            let stream = open_stream(tunnel.as_ref(), &host, port).await?;
+            let stream: Box<dyn TunnelStream> = match &gateway {
+                None => open_stream(tunnel.as_ref(), &host, port).await?,
+                Some((gateway_host, gateway_port)) => {
+                    if gateway_settings.own_login && gateway_settings.password.is_empty() {
+                        let name = gateway_settings.username.trim();
+                        let title = format!("Password for the RD Gateway {name}@{gateway_host}");
+                        let labels = vec![("Password".to_owned(), true)];
+                        let detail = retry_note(attempt + 1);
+                        let answer =
+                            ask(&reporter.proxy, Some(reporter.pane), title, detail, labels).await;
+                        let typed = answer.and_then(|answers| answers.into_iter().next());
+                        gateway_settings.password = typed
+                            .ok_or("A password for the RD Gateway is needed")?
+                            .expose()
+                            .to_owned();
+                    }
+                    let login = gateway_login(
+                        &gateway_settings,
+                        (&user, &config.password, domain.as_deref()),
+                    );
+                    let opened = open_gateway(
+                        reporter,
+                        &vault,
+                        (gateway_host, *gateway_port),
+                        login,
+                        &mut gateway_pin,
+                        &config.client_name,
+                        (&host, port),
+                    )
+                    .await;
+                    match opened {
+                        Ok(stream) => Box::new(stream),
+                        // Asked again, whichever login it was.
+                        Err(RdpError::GatewayLogin) => {
+                            if gateway_settings.own_login {
+                                gateway_settings.password.clear();
+                            } else {
+                                password = None;
+                            }
+                            continue;
+                        },
+                        Err(RdpError::CertificateRejected) => {
+                            return Err("The RD Gateway's certificate was not trusted".to_owned());
+                        },
+                        Err(err) => return Err(err.to_string()),
+                    }
+                },
+            };
             let judge = judge_certificates(
                 reporter.clone(),
                 vault.clone(),
@@ -1454,7 +1585,12 @@ async fn run_rdp(
                             Security::Tls => Some("At the Windows sign-in screen"),
                             Security::NlaOrTls => None,
                         };
-                        let pane = security::tls("RDP", tls, recognised, login, through.as_deref());
+                        let mut pane =
+                            security::tls("RDP", tls, recognised, login, through.as_deref());
+                        if let Some((gateway_host, gateway_port)) = &gateway {
+                            let via = format!("the RD Gateway {gateway_host}:{gateway_port}");
+                            pane.detail = pane.detail.row("Through", via);
+                        }
                         reporter.send(LinkEvent::Security(pane));
                     }
                     return Ok::<_, String>((handle, tunnel));
@@ -1734,6 +1870,36 @@ mod tests {
             provider: Arc::new(rustls::crypto::ring::default_provider()),
         };
         assert!(pinned.verify_server_cert(&der, &[], &name, &[], UnixTime::now()).is_ok());
+    }
+
+    #[test]
+    fn a_gateway_is_on_443_unless_told_and_never_behind_a_jump_host() {
+        let mut gateway = RdpGateway { host: " gw.corp.example ".to_owned(), ..Default::default() };
+        assert_eq!(rdp_gateway(&gateway, &[]), Ok(Some(("gw.corp.example".to_owned(), 443))));
+        gateway.port = " 8443 ".to_owned();
+        assert_eq!(rdp_gateway(&gateway, &[]), Ok(Some(("gw.corp.example".to_owned(), 8443))));
+        gateway.port = "https".to_owned();
+        assert!(rdp_gateway(&gateway, &[]).is_err());
+
+        let jump = || vec![HostConfig::new("bastion", "me", Vec::new())];
+        gateway.port.clear();
+        let refused = rdp_gateway(&gateway, &jump()).unwrap_err();
+        assert!(refused.contains("jump host"), "{refused}");
+        assert_eq!(rdp_gateway(&RdpGateway::default(), &jump()), Ok(None));
+    }
+
+    #[test]
+    fn a_gateway_logs_in_as_the_connection_unless_it_has_a_login_of_its_own() {
+        let connection = ("alice", "pw", Some("CORP"));
+        let mut gateway = RdpGateway { host: "gw".to_owned(), ..Default::default() };
+        let theirs = ("alice".to_owned(), "pw".to_owned(), Some("CORP".to_owned()));
+        assert_eq!(gateway_login(&gateway, connection), theirs);
+
+        gateway.own_login = true;
+        gateway.username = r"EDGE\gateway-user".to_owned();
+        gateway.password = "gateway pw".to_owned();
+        let own = (r"EDGE\gateway-user".to_owned(), "gateway pw".to_owned(), None);
+        assert_eq!(gateway_login(&gateway, connection), own);
     }
 
     #[test]

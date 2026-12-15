@@ -19,6 +19,7 @@
 //! up, even if the server has gone quiet, so the session always ends on the correct picture.
 
 mod channels;
+mod gateway;
 mod input;
 mod outbox;
 mod session;
@@ -33,6 +34,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, oneshot};
 
 pub use channels::{Channels, ClipboardOptions, DisplayControlOptions, GraphicsPipelineOptions};
+pub use gateway::{GatewayConfig, GatewayStream, connect_gateway};
 
 /// How the server may authenticate the session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -324,6 +326,10 @@ pub enum RdpError {
     Timeout,
     #[error("the session ended during the handshake")]
     Aborted,
+    #[error("the RD Gateway did not accept the user name and password")]
+    GatewayLogin,
+    #[error("the RD Gateway failed: {0}")]
+    Gateway(String),
 }
 
 /// Establishes a session over `stream` and starts it.

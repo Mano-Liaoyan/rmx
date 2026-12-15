@@ -1,5 +1,7 @@
 //! The second page of an RDP connection's form: everything past the basics.
 
+use std::fmt;
+
 use egui::{Align2, Id, Rect, Sense, Ui, vec2};
 
 use crate::draw::palette;
@@ -159,6 +161,35 @@ impl RdpCompression {
     pub const ALL: [Self; 5] = [Self::None, Self::K8, Self::K64, Self::Rdp6, Self::Rdp61];
 }
 
+/// An RD Gateway to reach the host through, and how to log in to it.
+///
+/// The `Debug` output never includes the password.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct RdpGateway {
+    /// Its host name; empty for none.
+    pub host: String,
+    /// Its port, as typed; empty for 443.
+    pub port: String,
+    /// Log in to it with a user name and password of its own, rather than the connection's.
+    pub own_login: bool,
+    /// Its own user name, as `DOMAIN\user` or `user@domain`.
+    pub username: String,
+    /// Its own password. In the form, what was typed, which goes to the vault: empty keeps the
+    /// saved one. In a plan to connect, the saved one.
+    pub password: String,
+}
+
+impl fmt::Debug for RdpGateway {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RdpGateway")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("own_login", &self.own_login)
+            .field("username", &self.username)
+            .finish_non_exhaustive()
+    }
+}
+
 /// How large the remote desktop draws its interface, in percent.
 pub const RDP_SCALES: [u32; 5] = [100, 125, 150, 175, 200];
 
@@ -184,6 +215,7 @@ pub struct RdpAdvanced {
     pub client_name: String,
     pub start_program: String,
     pub work_dir: String,
+    pub gateway: RdpGateway,
 }
 
 impl Default for RdpAdvanced {
@@ -202,6 +234,7 @@ impl Default for RdpAdvanced {
             client_name: String::new(),
             start_program: String::new(),
             work_dir: String::new(),
+            gateway: RdpGateway::default(),
         }
     }
 }
@@ -277,6 +310,7 @@ pub fn rdp_advanced_page(ui: &mut Ui, draft: &mut ConnectionDraft) {
     graphics(ui, &mut draft.rdp);
     display(ui, &mut draft.rdp);
     session(ui, &mut draft.rdp);
+    gateway(ui, &mut draft.rdp.gateway);
     devices(ui, &mut draft.rdp);
 }
 
@@ -381,6 +415,36 @@ fn session(ui: &mut Ui, rdp: &mut RdpAdvanced) {
     text_row(ui, "ra-client", "Client name", &mut rdp.client_name, "rmx");
     text_row(ui, "ra-program", "Start program", &mut rdp.start_program, "The desktop");
     text_row(ui, "ra-workdir", "Start in", &mut rdp.work_dir, "");
+}
+
+/// The RD Gateway to reach the host through, and how to log in to it.
+fn gateway(ui: &mut Ui, gateway: &mut RdpGateway) {
+    section(ui);
+    heading(ui, "Gateway");
+    row(ui, "RD Gateway", |ui| {
+        let width = ui.available_width() - 88.;
+        let hint = "None: straight to the host";
+        let host = InputOptions { hint, width: Some(width), ..Default::default() };
+        text_input(ui, Id::unique("ra-gw-host"), &mut gateway.host, host);
+        let port = InputOptions { hint: "443", width: Some(80.), ..Default::default() };
+        text_input(ui, Id::unique("ra-gw-port"), &mut gateway.port, port);
+    });
+    if gateway.host.trim().is_empty() {
+        return;
+    }
+    let at = usize::from(gateway.own_login);
+    let options = ["As the connection", "Its own"];
+    if let Some(picked) = choice(ui, "Gateway login", "ra-gw-login", &options, at) {
+        gateway.own_login = picked == 1;
+    }
+    if gateway.own_login {
+        text_row(ui, "ra-gw-user", "User name", &mut gateway.username, "DOMAIN\\user");
+        row(ui, "Password", |ui| {
+            let options =
+                InputOptions { hint: "Kept if left empty", password: true, ..Default::default() };
+            text_input(ui, Id::unique("ra-gw-password"), &mut gateway.password, options);
+        });
+    }
 }
 
 /// The local devices a session hands the server. No device channel exists yet, so the group

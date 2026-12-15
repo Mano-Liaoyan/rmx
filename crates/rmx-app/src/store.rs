@@ -62,6 +62,8 @@ const OPTION_RENDEZVOUS: &str = "rendezvous";
 const OPTION_SERVER_KEY: &str = "server_key";
 /// Terminals: `output`, or `all` for typing too. Absent, as in older connections, is off.
 const OPTION_LOG: &str = "log";
+/// RDP: the vault's id of the RD Gateway's own password, when it has one.
+const OPTION_GATEWAY_CREDENTIAL: &str = "gateway_credential";
 
 /// Something for the vault's thread to do.
 pub enum Request {
@@ -1193,6 +1195,7 @@ impl Actor {
             }
             crate::rdp_options::save(&draft.rdp, draft.rdp_quality, &mut settings);
         }
+        save_gateway_login(vault, draft, &connection.name, &mut settings)?;
         if draft.protocol == Protocol::RustDesk {
             if let Some(quality) = rdp_quality_option(draft.rdp_quality) {
                 settings.insert(OPTION_QUALITY.to_owned(), quality.to_owned());
@@ -1326,6 +1329,15 @@ impl Actor {
             copy.credential_id = Some(credential.id);
             vault.put(&credential).map_err(text)?;
         }
+        let mut settings = copy.options.as_deref().map(options::parse).unwrap_or_default();
+        if let Some(credential) = gateway_credential(&settings)
+            && let Some(credential) = vault.get::<Credential>(credential).map_err(text)?
+        {
+            let credential = Credential { id: Id::new(), ..credential };
+            settings.insert(OPTION_GATEWAY_CREDENTIAL.to_owned(), credential.id.to_string());
+            copy.options = Some(options::encode(&settings));
+            vault.put(&credential).map_err(text)?;
+        }
         vault.put(&copy).map_err(text)?;
         for tunnel in vault.list::<Tunnel>().map_err(text)? {
             if tunnel.connection_id == row.id {
@@ -1341,6 +1353,10 @@ impl Actor {
         let vault = self.open()?;
         let row = vault.get::<Connection>(id).map_err(text)?.ok_or("no such connection")?;
         vault.delete::<Connection>(id).map_err(text)?;
+        let settings = row.options.as_deref().map(options::parse).unwrap_or_default();
+        if let Some(credential) = gateway_credential(&settings) {
+            vault.delete::<Credential>(credential).map_err(text)?;
+        }
         for tunnel in vault.list::<Tunnel>().map_err(text)? {
             if tunnel.connection_id == id {
                 vault.delete::<Tunnel>(tunnel.id).map_err(text)?;
@@ -1964,6 +1980,10 @@ fn plan_of(vault: &mut Vault, connection: &Connection) -> Result<ConnectPlan, St
         Some("tls") => RdpSecurity::Tls,
         _ => RdpSecurity::Negotiate,
     };
+    let mut rdp = crate::rdp_options::load(&settings);
+    if let Some(password) = gateway_password(vault, &settings)? {
+        rdp.gateway.password = password;
+    }
     Ok(ConnectPlan {
         protocol,
         endpoint,
@@ -1975,7 +1995,7 @@ fn plan_of(vault: &mut Vault, connection: &Connection) -> Result<ConnectPlan, St
         follow_size: settings.get(OPTION_RESIZE).is_none_or(|value| value != "keep"),
         rdp_security,
         rdp_quality: rdp_quality(&settings),
-        rdp: crate::rdp_options::load(&settings),
+        rdp,
         vnc_colors: vnc_colors(&settings),
         rustdesk_server: settings.get(OPTION_RENDEZVOUS).cloned(),
         rustdesk_key: settings.get(OPTION_SERVER_KEY).cloned(),
@@ -2072,6 +2092,58 @@ fn own_login(
         vault.put(&credential).map_err(text)?;
     }
     Ok(())
+}
+
+/// Keep the password `draft` gives its RD Gateway in the vault, as a credential of its own that
+/// `settings` names; an empty password keeps the saved one. The credential goes once the gateway
+/// logs in as the connection does, or is gone.
+fn save_gateway_login(
+    vault: &mut Vault,
+    draft: &ConnectionDraft,
+    name: &str,
+    settings: &mut BTreeMap<String, String>,
+) -> Result<(), String> {
+    let saved = gateway_credential(settings);
+    settings.remove(OPTION_GATEWAY_CREDENTIAL);
+    let gateway = &draft.rdp.gateway;
+    if draft.protocol != Protocol::Rdp || gateway.host.trim().is_empty() || !gateway.own_login {
+        if let Some(id) = saved {
+            vault.delete::<Credential>(id).map_err(text)?;
+        }
+        return Ok(());
+    }
+    let id = if gateway.password.is_empty() {
+        saved
+    } else {
+        let credential = Credential {
+            id: saved.unwrap_or_default(),
+            name: format!("{name} RD Gateway"),
+            username: non_empty(&gateway.username),
+            secret: Secret::new(gateway.password.clone()),
+            notes: None,
+        };
+        vault.put(&credential).map_err(text)?;
+        Some(credential.id)
+    };
+    if let Some(id) = id {
+        settings.insert(OPTION_GATEWAY_CREDENTIAL.to_owned(), id.to_string());
+    }
+    Ok(())
+}
+
+/// The vault's id of the RD Gateway's own password that `settings` name, if they name one.
+fn gateway_credential(settings: &BTreeMap<String, String>) -> Option<Id> {
+    settings.get(OPTION_GATEWAY_CREDENTIAL).and_then(|id| id.parse().ok())
+}
+
+/// The RD Gateway's own password `settings` names, from the vault.
+fn gateway_password(
+    vault: &mut Vault,
+    settings: &BTreeMap<String, String>,
+) -> Result<Option<String>, String> {
+    let Some(id) = gateway_credential(settings) else { return Ok(None) };
+    let credential = vault.get::<Credential>(id).map_err(text)?;
+    Ok(credential.map(|credential| credential.secret.expose().to_owned()))
 }
 
 /// A credential and a key that something stopped referring to.
@@ -2468,6 +2540,8 @@ fn tree_nodes(folders: Vec<Folder>, connections: Vec<Connection>, collapsed: &Ha
 
 #[cfg(test)]
 mod tests {
+    use rmx_ui::widgets::RdpGateway;
+
     use super::*;
 
     fn folder(name: &str, parent: Option<Id>) -> Folder {
@@ -2768,6 +2842,49 @@ mod tests {
         let digest = vault.digest().unwrap();
         assert_eq!(import_folder_logins(&mut vault, &logins), Ok(0));
         assert_eq!(vault.digest().unwrap(), digest);
+    }
+
+    #[test]
+    fn a_gateways_own_password_is_kept_in_the_vault_until_it_is_not_needed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = plain_vault(&dir);
+        let mut draft = ConnectionDraft::new(Protocol::Rdp);
+        draft.rdp.gateway = RdpGateway {
+            host: "gw.corp.example".to_owned(),
+            own_login: true,
+            username: "alice".to_owned(),
+            password: "gateway pw".to_owned(),
+            ..RdpGateway::default()
+        };
+        let mut settings = BTreeMap::new();
+        save_gateway_login(&mut vault, &draft, "desk", &mut settings).unwrap();
+        assert!(!settings.values().any(|value| value.contains("gateway pw")), "{settings:?}");
+        let saved = vault.list::<Credential>().unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].secret.expose(), "gateway pw");
+
+        // Left empty in the form, it stays as it was.
+        draft.rdp.gateway.password.clear();
+        save_gateway_login(&mut vault, &draft, "desk", &mut settings).unwrap();
+        assert_eq!(vault.list::<Credential>().unwrap().len(), 1);
+        assert_eq!(gateway_password(&mut vault, &settings).unwrap().as_deref(), Some("gateway pw"));
+
+        crate::rdp_options::save(&draft.rdp, draft.rdp_quality, &mut settings);
+        let row = Connection {
+            protocol: protocol_name(Protocol::Rdp),
+            host: "desk".to_owned(),
+            options: Some(options::encode(&settings)),
+            ..Default::default()
+        };
+        let plan = plan_of(&mut vault, &row).unwrap();
+        assert_eq!(plan.rdp.gateway.host, "gw.corp.example");
+        assert_eq!(plan.rdp.gateway.password, "gateway pw");
+
+        // Logging in as the connection does, it needs none of its own.
+        draft.rdp.gateway.own_login = false;
+        save_gateway_login(&mut vault, &draft, "desk", &mut settings).unwrap();
+        assert!(vault.list::<Credential>().unwrap().is_empty());
+        assert_eq!(gateway_password(&mut vault, &settings).unwrap(), None);
     }
 
     #[test]
