@@ -12,7 +12,7 @@
       "Group": "Lab",
       "ID": "7a1e0d1c-0000-4000-8000-000000000002",
       "Name": "build",
-      "Terminal": { "Host": "build.lab.example", "HostPort": 2222, "SafePassword": "c2VhbGVkIGJ5IFJETQ==" }
+      "Terminal": { "Host": "build.lab.example", "HostPort": 2222, "SafePassword": "sealed" }
     },
     {
       "ConnectionType": 1,

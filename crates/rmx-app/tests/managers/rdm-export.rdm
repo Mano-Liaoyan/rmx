@@ -15,7 +15,7 @@
       <GroupDetails>
         <Domain>CONTOSO</Domain>
         <GroupType>Domain</GroupType>
-        <SafePassword>c2VhbGVkIGJ5IFJETQ==</SafePassword>
+        <SafePassword>sealed</SafePassword>
         <UserName>admin</UserName>
       </GroupDetails>
     </Connection>
@@ -32,7 +32,7 @@
       <Name>Fabrikam operator</Name>
       <Credentials>
         <Domain>FABRIKAM</Domain>
-        <SafePassword>c2VhbGVkIGJ5IFJETQ==</SafePassword>
+        <SafePassword>sealed</SafePassword>
         <UserName>operator</UserName>
       </Credentials>
     </Connection>
@@ -41,14 +41,14 @@
       <ID>0b0c5f4e-6a43-4f43-9d3b-0a1f1d0e0011</ID>
       <Name>Linux root</Name>
       <Credentials>
-        <SafePassword>c2VhbGVkIGJ5IFJETQ==</SafePassword>
+        <SafePassword>sealed</SafePassword>
         <UserName>root</UserName>
       </Credentials>
     </Connection>
     <Connection>
       <Url>dc01.contoso.local</Url>
       <ConnectionType>RDPConfigured</ConnectionType>
-      <CredentialConnectionID>1310CF82-6FAB-4B7A-9EEA-3E2E451CA2CF</CredentialConnectionID>
+      <CredentialConnectionID>1310CF82-6FAB-4B7A-9EEA-3E2E451CA2CF</CredentialConnectionID> <!-- ggignore: RDM's fixed id for "inherit from folder", not a secret -->
       <Group>Customers\Contoso</Group>
       <ID>0b0c5f4e-6a43-4f43-9d3b-0a1f1d0e0020</ID>
       <Name>DC01</Name>
@@ -64,13 +64,13 @@
       <MetaInformation>
         <PasswordHistory>
           <PasswordHistory>
-            <SafePassword>b2xkIHBhc3N3b3Jk</SafePassword>
+            <SafePassword>sealed</SafePassword>
           </PasswordHistory>
         </PasswordHistory>
       </MetaInformation>
       <RDP>
         <Domain>LAB</Domain>
-        <SafePassword>c2VhbGVkIGJ5IFJETQ==</SafePassword>
+        <SafePassword>sealed</SafePassword>
         <UserName>bob</UserName>
       </RDP>
     </Connection>
