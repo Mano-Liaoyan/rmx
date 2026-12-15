@@ -34,6 +34,31 @@ pub(crate) async fn upgrade<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    let (stream, der, details) = handshake(stream, server_name).await?;
+    if !accepts(policy, server_name, der.clone()).await {
+        return Err(RdpError::CertificateRejected);
+    }
+
+    let certificate = x509_cert::Certificate::from_der(&der).map_err(tls_error)?;
+    let server_public_key = certificate
+        .tbs_certificate()
+        .subject_public_key_info()
+        .subject_public_key
+        .as_bytes()
+        .ok_or_else(|| RdpError::Tls("the server key is not a whole number of bytes".to_owned()))?
+        .to_vec();
+    Ok(Upgraded { stream, server_public_key, details })
+}
+
+/// Runs the TLS handshake on `stream`, leaving the certificate it proved, returned as DER, for
+/// the caller to judge.
+pub(crate) async fn handshake<S>(
+    stream: S,
+    server_name: &str,
+) -> Result<(TlsStream<S>, Vec<u8>, TlsDetails), RdpError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let verifier = Arc::new(AnyCertificate { provider: provider.clone() });
     let mut config = rustls::ClientConfig::builder_with_provider(provider)
@@ -63,19 +88,7 @@ where
         connection.negotiated_cipher_suite().map(|suite| suite.suite()),
         fingerprint(&der),
     );
-    if !accepts(policy, server_name, der.clone()).await {
-        return Err(RdpError::CertificateRejected);
-    }
-
-    let certificate = x509_cert::Certificate::from_der(&der).map_err(tls_error)?;
-    let server_public_key = certificate
-        .tbs_certificate()
-        .subject_public_key_info()
-        .subject_public_key
-        .as_bytes()
-        .ok_or_else(|| RdpError::Tls("the server key is not a whole number of bytes".to_owned()))?
-        .to_vec();
-    Ok(Upgraded { stream, server_public_key, details })
+    Ok((stream, der, details))
 }
 
 fn tls_error(error: impl std::fmt::Display) -> RdpError {
@@ -87,7 +100,7 @@ pub(crate) fn fingerprint(der: &[u8]) -> [u8; 32] {
     digest.as_ref().try_into().expect("SHA-256 is 32 bytes")
 }
 
-async fn accepts(policy: &CertificatePolicy, server_name: &str, der: Vec<u8>) -> bool {
+pub(crate) async fn accepts(policy: &CertificatePolicy, server_name: &str, der: Vec<u8>) -> bool {
     let sha256 = fingerprint(&der);
     match policy {
         CertificatePolicy::AcceptAny => true,
