@@ -21,6 +21,7 @@ const DEPTH: &str = "rdp.depth";
 const LINK: &str = "rdp.link";
 const EFFECTS: &str = "rdp.effects";
 const GFX: &str = "rdp.gfx";
+const H264: &str = "rdp.h264";
 const REMOTEFX: &str = "rdp.remotefx";
 const LOSSY: &str = "rdp.lossy";
 const COMPRESSION: &str = "rdp.compression";
@@ -192,6 +193,7 @@ fn graphics(op: Op<'_>) {
     match op {
         Op::Save { advanced, settings, .. } => {
             put_flag(settings, GFX, advanced.graphics_pipeline, defaults.graphics_pipeline);
+            put_flag(settings, H264, advanced.h264, defaults.h264);
             put_flag(settings, REMOTEFX, advanced.remotefx, defaults.remotefx);
             put_flag(settings, LOSSY, advanced.lossy, defaults.lossy);
             if let Some((_, name)) = COMPRESSIONS.iter().find(|(c, _)| *c == advanced.compression) {
@@ -200,6 +202,7 @@ fn graphics(op: Op<'_>) {
         },
         Op::Load { settings, advanced } => {
             advanced.graphics_pipeline = flag(settings, GFX, defaults.graphics_pipeline);
+            advanced.h264 = flag(settings, H264, defaults.h264);
             advanced.remotefx = flag(settings, REMOTEFX, defaults.remotefx);
             advanced.lossy = flag(settings, LOSSY, defaults.lossy);
             let compression = get(settings, COMPRESSION);
@@ -210,6 +213,7 @@ fn graphics(op: Op<'_>) {
         },
         Op::Apply { advanced, config, .. } => {
             config.channels.graphics_pipeline.enabled = advanced.graphics_pipeline;
+            config.channels.graphics_pipeline.h264 = advanced.h264;
             config.remotefx = advanced.remotefx;
             config.lossy = advanced.lossy;
             config.compression = match advanced.compression {
@@ -354,6 +358,7 @@ mod tests {
                 },
             },
             graphics_pipeline: false,
+            h264: false,
             remotefx: false,
             lossy: false,
             compression: RdpCompression::Rdp61,
@@ -411,5 +416,25 @@ mod tests {
         assert_eq!(config.scale_factor, 200);
         assert!(!config.channels.clipboard.enabled);
         assert!(config.local_cursor);
+    }
+
+    #[test]
+    fn h264_is_saved_only_when_off() {
+        let mut settings = BTreeMap::new();
+        let off = RdpAdvanced { h264: false, ..RdpAdvanced::default() };
+        save(&off, RdpQuality::Balanced, &mut settings);
+        assert_eq!(settings, BTreeMap::from([("rdp.h264".to_owned(), "0".to_owned())]));
+        assert!(!load(&settings).h264);
+    }
+
+    #[test]
+    fn h264_reaches_the_graphics_pipeline() {
+        let mut config = config();
+        apply(RdpQuality::Balanced, &RdpAdvanced::default(), &mut config);
+        assert!(config.channels.graphics_pipeline.h264);
+
+        let off = RdpAdvanced { h264: false, ..RdpAdvanced::default() };
+        apply(RdpQuality::Balanced, &off, &mut config);
+        assert!(!config.channels.graphics_pipeline.h264);
     }
 }

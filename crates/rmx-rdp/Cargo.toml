@@ -31,5 +31,10 @@ tokio = { version = "1", default-features = false, features = ["io-util", "macro
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 x509-cert = { version = "0.3", default-features = false, features = ["std"] }
 
+# H.264 through the decoder transform Windows ships, so nothing is bundled. Other systems have no
+# decoder yet, and the graphics pipeline offers them its other codecs.
+[target.'cfg(windows)'.dependencies]
+ironrdp-egfx-native = "0.2"
+
 [dev-dependencies]
 tokio = { version = "1", features = ["net", "process", "rt-multi-thread"] }
