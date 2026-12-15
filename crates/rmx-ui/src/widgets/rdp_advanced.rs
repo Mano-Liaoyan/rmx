@@ -168,6 +168,8 @@ pub struct RdpAdvanced {
     /// The picture asked for when the quality is [`RdpQuality::Custom`].
     pub picture: RdpPicture,
     pub graphics_pipeline: bool,
+    /// Offer H.264 in the graphics pipeline, where this system can decode it.
+    pub h264: bool,
     pub remotefx: bool,
     pub lossy: bool,
     pub compression: RdpCompression,
@@ -189,6 +191,7 @@ impl Default for RdpAdvanced {
         Self {
             picture: RdpPicture::default(),
             graphics_pipeline: true,
+            h264: true,
             remotefx: true,
             lossy: true,
             compression: RdpCompression::None,
@@ -329,6 +332,21 @@ fn graphics(ui: &mut Ui, rdp: &mut RdpAdvanced) {
             (&mut rdp.lossy, "Lossy bitmaps"),
         ],
     );
+    // H.264 is a codec of the pipeline, so it means nothing without one.
+    let pipeline = rdp.graphics_pipeline;
+    ui.add_enabled_ui(pipeline, |ui| {
+        ticks(ui, "ra-h264", &mut [(&mut rdp.h264, "H.264 (AVC)")]);
+    });
+    if !pipeline {
+        let p = palette(ui);
+        row(ui, "", |ui| {
+            ui.label(
+                egui::RichText::new("H.264 needs the graphics pipeline")
+                    .size(TEXT_SM)
+                    .color(p.muted_fg),
+            );
+        });
+    }
     let at = RdpCompression::ALL.iter().position(|&c| c == rdp.compression).unwrap_or(0);
     let options = ["None", "8K", "64K", "RDP 6", "RDP 6.1"];
     if let Some(picked) = choice(ui, "Compression", "ra-compression", &options, at) {
