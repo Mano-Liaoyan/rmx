@@ -414,6 +414,7 @@ impl At<'_> {
             UiAction::UpdateInstall => self.update_asking(),
             UiAction::ImportSshConfig => self.core.vault.send(Request::ImportSshConfig),
             UiAction::ImportRdpAsk => self.ask_rdp_files(),
+            UiAction::ImportExportsAsk => self.ask_exports(),
             UiAction::ImportConfirm { group, include } => self.confirm_import(&group, &include),
             UiAction::TreeExportRdp(NodeId(node)) => self.ask_export_rdp(node),
             UiAction::SidebarAddMenu(pos) => {

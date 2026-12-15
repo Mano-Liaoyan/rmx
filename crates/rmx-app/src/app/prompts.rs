@@ -36,8 +36,11 @@ pub(super) enum Reply {
     Acknowledge,
     /// Read the `.rdp` files at the paths typed.
     ImportPaths,
-    /// The import preview: the connections it would make, in its order.
-    Import(Vec<ConnectionDraft>),
+    /// Read the exports of other connection managers at the paths typed.
+    ExportPaths,
+    /// The import preview: the connections it would make, in its order, and the logins their
+    /// folders hand down.
+    Import(Vec<ConnectionDraft>, Vec<ImportLogin>),
     /// Write this connection as an `.rdp` file at the path typed.
     ExportRdp(u64),
 }
@@ -284,10 +287,15 @@ impl At<'_> {
                 }
             },
             // Cancelled: [`At::confirm_import`] takes the drafts when it goes ahead.
-            Reply::Acknowledge | Reply::Import(_) => {},
+            Reply::Acknowledge | Reply::Import(..) => {},
             Reply::ImportPaths => {
                 if let Some(text) = &first {
                     self.read_rdp_files(import::typed_paths(text));
+                }
+            },
+            Reply::ExportPaths => {
+                if let Some(text) = &first {
+                    self.read_exports(import::typed_paths(text));
                 }
             },
             Reply::ExportRdp(node) => {

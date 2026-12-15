@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VanDyke version="3.0">
+	<key name="Security">
+		<string name="Passphrase">03:637dca491ee5dc1979744cecc6d4b0d662285574c56fc6b2aa97afaa2b9a5429</string>
+	</key>
+	<key name="Sessions">
+		<key name="Default">
+			<dword name="[SSH2] Port">22</dword>
+			<string name="Hostname"></string>
+			<string name="Protocol Name">SSH2</string>
+			<string name="Username">root</string>
+		</key>
+		<key name="Datacenter">
+			<key name="Core &amp; Edge">
+				<key name="edge-fw">
+					<dword name="[SSH2] Port">2222</dword>
+					<string name="Hostname">fw.example.net</string>
+					<string name="Protocol Name">SSH2</string>
+					<string name="Username">netops</string>
+					<string name="Password V2">03:637dca491ee5dc1979744cecc6d4b0d63876c62d0e4a24c57b7756c8d7e900f0</string>
+					<array name="Description">
+						<string>Edge firewall</string>
+					</array>
+					<binary name="Window Placement">2c 00 00 00 00 00 00 00</binary>
+				</key>
+			</key>
+			<key name="old-box">
+				<dword name="[SSH1] Port">22</dword>
+				<string name="Hostname">old.example.net</string>
+				<string name="Protocol Name">SSH1</string>
+				<string name="Username"/>
+			</key>
+		</key>
+		<key name="RDPsession">
+			<dword name="[SSH2] Port">22</dword>
+			<string name="Hostname">RDPhost</string>
+			<dword name="Port">3389</dword>
+			<string name="Protocol Name">RDP</string>
+			<string name="Username">RDP\rdp</string>
+		</key>
+		<key name="rawsession">
+			<string name="Hostname">rawhost</string>
+			<dword name="Port">23</dword>
+			<string name="Protocol Name">Raw</string>
+		</key>
+	</key>
+</VanDyke>

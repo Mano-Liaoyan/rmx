@@ -1,0 +1,25 @@
+[Bookmarks]
+SubRep=
+ImgNum=42
+Top box=#109#0%10.0.0.1%22%root%%-1%-1%%%22%%0%0%0%%%-1%0%0%0%%1080%%0%0%1#MobaFont%10%0%0%-1%15%236,236,236%30,30,30%180,180,192%0%-1%0%%xterm%-1%-1%_Std_Colors_0_%80%24%0%1%-1%<none>%%0%0%-1#0# #-1
+
+[Bookmarks_1]
+SubRep=Production
+ImgNum=41
+web__DIEZE__1=#109#0%web1.example.org%2222%deploy%%-1%-1%uptime%bastion.example.org%22%jump%0%0%0%C:\Keys\deploy%%-1%0%0%0%%1080%%0%0%1#MobaFont%10%0%0%-1%15%236,236,236%30,30,30%180,180,192%0%-1%0%%xterm%-1%-1%_Std_Colors_0_%80%24%0%1%-1%<none>%%0%0%-1#0# #-1
+desktop=#91#4%winbox.corp.example%3390%CORP\alice%-1%0%0%0%-1%0%0%-1#MobaFont%10#0# #-1
+
+[Bookmarks_2]
+SubRep=Production\Network
+ImgNum=41
+Router=#98#1%192.168.1.1%23%admin%#MobaFont%10#0# #-1
+Mac=#128#5%mac.example.com%5901%%#MobaFont%10#0# #-1
+Files= #140#7%files.example.com%%[backup-login]%#MobaFont%10#0# #-1
+Console=#131#8%0%115200%3%0%0%1%2%COM3  (USB Serial Port)#MobaFont%12%0#0# #-1
+Shell=#151#10%Windows PowerShell%0#MobaFont%10#0# #-1
+
+[Credentials]
+backup-login=backup:c2VhbGVkIGJ5IE1vYmFYdGVybQ==
+
+[Passwords]
+ssh22:deploy@web1.example.org=c2VhbGVkIGJ5IE1vYmFYdGVybQ==

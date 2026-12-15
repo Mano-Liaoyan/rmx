@@ -114,6 +114,7 @@ fn end_to_end(vendored: bool, shots: Option<&String>) -> ExitCode {
         ("folder", Box::new(|| e2e::folder(&bench_target, &shots))),
         ("closing", Box::new(|| e2e::closing(&bench_target, &shots))),
         ("rdp-import", Box::new(|| e2e::rdp_import(&bench_target, &shots))),
+        ("manager-import", Box::new(|| e2e::manager_import(&bench_target, &shots))),
     ];
     let results: Vec<_> = tests
         .into_iter()

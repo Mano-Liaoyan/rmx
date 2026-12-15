@@ -34,7 +34,9 @@ pub use files::{
     files_edges, files_fold_point, files_pane,
 };
 pub use host_key::{HostKeyStatus, HostKeyView, host_key_body, host_key_dialog};
-pub use import_preview::{ImportPreviewState, ImportProblem, ImportRow, import_preview_dialog};
+pub use import_preview::{
+    ImportLogin, ImportPreviewState, ImportProblem, ImportRow, import_preview_dialog,
+};
 pub use new_connection::{
     AuthKind, ConnectionDraft, InheritedLogin, NewConnectionState, RdpQuality, RdpSecurity,
     ScaleChoice, SerialPortChoice, SessionLogging, VncColors, is_rustdesk_address,

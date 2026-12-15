@@ -305,7 +305,7 @@ impl Running {
                         .map_or_else(String::new, |path| path.display().to_string());
                 }
                 // An import cannot be saved behind the lock: it is given up on.
-                if self.core.ui.locked() && matches!(self.core.answer, Some((Reply::Import(_), _)))
+                if self.core.ui.locked() && matches!(self.core.answer, Some((Reply::Import(..), _)))
                 {
                     self.core.answer = None;
                     self.core.ui.asking = None;

@@ -336,6 +336,7 @@ impl At<'_> {
             menu_item(icons::FOLDER, "New folder", UiAction::TreeNewFolder(None), false),
             MenuItem::Separator,
             menu_item(icons::FOLDER_OPEN, "Import .rdp\u{2026}", UiAction::ImportRdpAsk, false),
+            menu_item(icons::FOLDER_OPEN, import::EXPORTS_ROW, UiAction::ImportExportsAsk, false),
         ]
     }
 

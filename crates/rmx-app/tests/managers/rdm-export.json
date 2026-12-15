@@ -1,0 +1,38 @@
+{
+  "Connections": [
+    {
+      "ConnectionType": 25,
+      "Group": "Lab",
+      "ID": "7a1e0d1c-0000-4000-8000-000000000001",
+      "Name": "Lab",
+      "GroupDetails": { "UserName": "labadmin" }
+    },
+    {
+      "ConnectionType": 77,
+      "Group": "Lab",
+      "ID": "7a1e0d1c-0000-4000-8000-000000000002",
+      "Name": "build",
+      "Terminal": { "Host": "build.lab.example", "HostPort": 2222, "SafePassword": "c2VhbGVkIGJ5IFJETQ==" }
+    },
+    {
+      "ConnectionType": 1,
+      "Group": "Lab\\Desktops",
+      "ID": "7a1e0d1c-0000-4000-8000-000000000003",
+      "Name": "desk",
+      "Url": "desk.lab.example",
+      "RDP": { "UserName": "carol", "Domain": "LAB" }
+    },
+    {
+      "ConnectionType": 12,
+      "ID": "7a1e0d1c-0000-4000-8000-000000000004",
+      "Name": "kiosk",
+      "Url": "kiosk.example",
+      "VNC": { "Host": "kiosk.lab.example", "Port": 5901 }
+    },
+    {
+      "ConnectionType": 32,
+      "ID": "7a1e0d1c-0000-4000-8000-000000000005",
+      "Name": "wiki"
+    }
+  ]
+}

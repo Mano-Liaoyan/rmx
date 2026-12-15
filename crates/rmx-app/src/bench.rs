@@ -64,7 +64,8 @@
 //! `await:stats` holds until a pane's bar shows a server's figures.
 //!
 //! `drop:<path>` drops that file on the window, `add-menu` opens the sidebar's add menu and
-//! `import-rdp` asks for `.rdp` files as its row does. `await:import:<count>` holds until the
+//! `import-rdp` asks for `.rdp` files as its row does, `import-exports` for the exports of other
+//! connection managers. `await:import:<count>` holds until the
 //! import preview lists that many connections, `import-confirm:<group>` imports them all into
 //! the group, and `await:host:<label>|<host>` holds until the connection `label` goes to `host`.
 //!
@@ -1091,6 +1092,7 @@ fn parse_interface_step(step: &str) -> Option<Step> {
         "sync-now" => Step::Ui("sync-now", UiAction::SyncNow),
         "import-ssh" => Step::Ui("import-ssh", UiAction::ImportSshConfig),
         "import-rdp" => Step::Ui("import-rdp", UiAction::ImportRdpAsk),
+        "import-exports" => Step::Ui("import-exports", UiAction::ImportExportsAsk),
         // Under the sidebar's add button, where it opens the menu.
         "add-menu" => Step::Ui("add-menu", UiAction::SidebarAddMenu(egui::pos2(250., 96.))),
         "settings" => Step::Ui("settings", UiAction::OpenSettings),

@@ -15,8 +15,9 @@ use rmx_serial::serial::{DataBits, FlowControl, Parity, SerialConfig, StopBits};
 use rmx_ssh::{AuthMethod, HostConfig, SecretString};
 use rmx_ui::widgets::SessionDot;
 use rmx_ui::widgets::{
-    AuthKind, ConnectionDraft, InheritedLogin, NodeKind, RdpQuality, RdpSecurity, ScaleChoice,
-    SessionLogging, SettingsDraft, SnippetRow, SyncDraft, SyncKind, TreeModel, TreeNode, VncColors,
+    AuthKind, ConnectionDraft, ImportLogin, InheritedLogin, NodeKind, RdpQuality, RdpSecurity,
+    ScaleChoice, SessionLogging, SettingsDraft, SnippetRow, SyncDraft, SyncKind, TreeModel,
+    TreeNode, VncColors,
 };
 use rmx_ui::{NodeId, Protocol, ThemeMode};
 use rmx_vault::{
@@ -139,8 +140,12 @@ pub enum Request {
     SaveSettings(Box<SettingsDraft>),
     SyncNow,
     ImportSshConfig,
-    /// Save these connections, as an import's preview had them.
-    ImportConnections(Vec<ConnectionDraft>),
+    /// Save these connections, as an import's preview had them, after giving the folders of
+    /// `logins` the login each hands down.
+    ImportConnections {
+        drafts: Vec<ConnectionDraft>,
+        logins: Vec<ImportLogin>,
+    },
     /// Write the RDP connection `node` as an `.rdp` file at `path`.
     ExportRdp {
         node: u64,
@@ -813,7 +818,9 @@ impl Actor {
                 Ok(Some("Folder login cleared".to_owned()))
             },
             Request::ImportSshConfig => self.import_ssh_config().map(Some),
-            Request::ImportConnections(drafts) => self.import_connections(&drafts).map(Some),
+            Request::ImportConnections { drafts, logins } => {
+                self.import_connections(&drafts, &logins).map(Some)
+            },
             Request::ExportRdp { node, path } => self.export_rdp(node, &path).map(Some),
             _ => Ok(None),
         }
@@ -1092,32 +1099,6 @@ impl Actor {
         plan_of(vault, &connection)
     }
 
-    fn folder_for_group(&mut self, group: &str) -> Result<Option<Id>, String> {
-        let vault = self.open()?;
-        let mut folders = vault.list::<Folder>().map_err(text)?;
-        let mut parent = None;
-        for name in group.split('/').map(str::trim).filter(|name| !name.is_empty()) {
-            let found =
-                folders.iter().find(|f| f.name == name && f.parent_id == parent).map(|f| f.id);
-            parent = Some(match found {
-                Some(id) => id,
-                None => {
-                    let folder = Folder {
-                        parent_id: parent,
-                        name: name.to_owned(),
-                        sort_order: 0,
-                        ..Default::default()
-                    };
-                    vault.put(&folder).map_err(text)?;
-                    let id = folder.id;
-                    folders.push(folder);
-                    id
-                },
-            });
-        }
-        Ok(parent)
-    }
-
     fn save_connection(&mut self, draft: &ConnectionDraft) -> Result<Id, String> {
         let existing = match draft.editing {
             Some(NodeId(node)) => {
@@ -1128,9 +1109,8 @@ impl Actor {
             None => None,
         };
         let forwards = options::parse_forwards(&draft.forwards)?;
-        let folder_id = self.folder_for_group(&draft.group)?;
-
         let vault = self.open()?;
+        let folder_id = folder_for_group(vault, &draft.group)?;
         let mut connection = existing.clone().unwrap_or_default();
         connection.folder_id = folder_id;
         connection.protocol = protocol_name(draft.protocol);
@@ -1379,18 +1359,30 @@ impl Actor {
         Ok(format!("Imported {imported} {noun} from ~/.ssh/config"))
     }
 
-    /// Save each of `drafts` as a new connection, saying how many were.
-    fn import_connections(&mut self, drafts: &[ConnectionDraft]) -> Result<String, String> {
+    /// Save each of `drafts` as a new connection, once the folders of `logins` hand theirs
+    /// down, so that the connections taking a folder's login find it. Says how many were.
+    fn import_connections(
+        &mut self,
+        drafts: &[ConnectionDraft],
+        logins: &[ImportLogin],
+    ) -> Result<String, String> {
+        let handed = import_folder_logins(self.open()?, logins)?;
         for draft in drafts {
             self.save_connection(draft)?;
         }
         let noun = if drafts.len() == 1 { "connection" } else { "connections" };
-        let group = drafts.first().map_or("", |draft| draft.group.trim());
-        Ok(if group.is_empty() {
+        let group = drafts.first().map_or("", |draft| draft.group.split('/').next().unwrap_or(""));
+        let mut said = if group.trim().is_empty() {
             format!("Imported {} {noun}", drafts.len())
         } else {
-            format!("Imported {} {noun} into {group}", drafts.len())
-        })
+            format!("Imported {} {noun} into {}", drafts.len(), group.trim())
+        };
+        match handed {
+            0 => (),
+            1 => said.push_str(", with a folder that hands down its login"),
+            _ => said.push_str(&format!(", with {handed} folders that hand down their logins")),
+        }
+        Ok(said)
     }
 
     fn export_rdp(&mut self, node: u64, path: &Path) -> Result<String, String> {
@@ -2122,6 +2114,51 @@ fn drop_unused(vault: &mut Vault, credential: Option<Id>, key: Option<Id>) -> Re
     Ok(())
 }
 
+/// The folder `group` names, as `a/b`, made if it is not there; none for the top of the tree.
+fn folder_for_group(vault: &mut Vault, group: &str) -> Result<Option<Id>, String> {
+    let mut folders = vault.list::<Folder>().map_err(text)?;
+    let mut parent = None;
+    for name in group.split('/').map(str::trim).filter(|name| !name.is_empty()) {
+        let found = folders.iter().find(|f| f.name == name && f.parent_id == parent).map(|f| f.id);
+        parent = Some(match found {
+            Some(id) => id,
+            None => {
+                let folder = Folder {
+                    parent_id: parent,
+                    name: name.to_owned(),
+                    sort_order: 0,
+                    ..Default::default()
+                };
+                vault.put(&folder).map_err(text)?;
+                let id = folder.id;
+                folders.push(folder);
+                id
+            },
+        });
+    }
+    Ok(parent)
+}
+
+/// Have the folder of each of `logins` hand down its user, unless it hands down a login
+/// already: an import adds to the vault, and never changes what is there. No password comes
+/// with it. Returns how many folders it gave a login.
+fn import_folder_logins(vault: &mut Vault, logins: &[ImportLogin]) -> Result<usize, String> {
+    let mut handed = 0;
+    for login in logins {
+        let Some(username) = non_empty(login.username.trim()) else { continue };
+        let Some(folder) = folder_for_group(vault, &login.group)? else { continue };
+        let before = vault.get::<FolderLogin>(folder).map_err(text)?;
+        if before.is_some_and(|before| !before.is_empty()) {
+            continue;
+        }
+        vault
+            .put(&FolderLogin { username: Some(username), ..FolderLogin::new(folder) })
+            .map_err(text)?;
+        handed += 1;
+    }
+    Ok(handed)
+}
+
 /// Set the login `folder` hands down. An empty password keeps the saved one; an empty key file
 /// is none, and a stored key's name keeps it. Setting nothing at all clears it.
 fn save_folder_login(
@@ -2693,6 +2730,44 @@ mod tests {
         clear_folder_login(&mut vault, production.id).unwrap();
         assert_eq!(vault.get::<FolderLogin>(production.id).unwrap(), None);
         assert_eq!(vault.get::<Credential>(credential).unwrap(), None, "its password goes too");
+    }
+
+    #[test]
+    fn imported_folder_logins_are_handed_down_and_change_nothing_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = plain_vault(&dir);
+        let rdm = folder("RDM", None);
+        vault.put(&rdm).unwrap();
+        let customers = folder("Customers", Some(rdm.id));
+        vault.put(&customers).unwrap();
+        save_folder_login(&mut vault, customers.id, "keep", &Secret::new("pw"), "").unwrap();
+        let login = |group: &str, username: &str| ImportLogin {
+            group: group.to_owned(),
+            username: username.to_owned(),
+            domain: String::new(),
+        };
+        let logins = [
+            login("RDM/Customers", "other"),
+            login("RDM/Customers/Contoso", "admin"),
+            login("RDM/Empty", " "),
+        ];
+
+        assert_eq!(import_folder_logins(&mut vault, &logins), Ok(1));
+        let kept = vault.get::<FolderLogin>(customers.id).unwrap().unwrap();
+        assert_eq!(kept.username.as_deref(), Some("keep"), "a folder's own login stays");
+        assert!(kept.credential_id.is_some());
+
+        let linux = folder_for_group(&mut vault, "RDM/Customers/Contoso/Linux").unwrap();
+        let inherited = vault.inherited_login(linux).unwrap().unwrap();
+        assert_eq!(inherited.username.as_deref(), Some("admin"));
+        assert_eq!(inherited.credential_id, None, "no password comes with an import");
+        let folders = vault.list::<Folder>().unwrap();
+        assert!(!folders.iter().any(|f| f.name == "Empty"), "a login of no one makes no folder");
+
+        // Importing again changes nothing.
+        let digest = vault.digest().unwrap();
+        assert_eq!(import_folder_logins(&mut vault, &logins), Ok(0));
+        assert_eq!(vault.digest().unwrap(), digest);
     }
 
     #[test]
