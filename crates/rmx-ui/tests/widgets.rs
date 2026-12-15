@@ -278,6 +278,34 @@ fn search_keeps_ancestors_of_matches() {
 }
 
 #[test]
+fn a_folder_holds_the_connections_below_it_in_tree_order() {
+    let ssh = NodeKind::Connection(Protocol::Ssh);
+    let mut tree = TreeModel::new(vec![
+        node(1, 0, NodeKind::Folder, "Prod"),
+        node(2, 1, ssh, "web"),
+        node(3, 1, NodeKind::Folder, "Db"),
+        node(4, 2, ssh, "primary"),
+        node(5, 2, NodeKind::Connection(Protocol::Rdp), "console"),
+        node(6, 1, ssh, "cache"),
+        node(7, 0, NodeKind::Folder, "Empty"),
+        node(8, 0, ssh, "loose"),
+    ]);
+    let ids = |tree: &TreeModel, folder| -> Vec<u64> {
+        tree.connections_in(NodeId(folder)).map(|id| id.0).collect()
+    };
+    assert_eq!(ids(&tree, 1), [2, 4, 5, 6]);
+    assert_eq!(ids(&tree, 3), [4, 5]);
+    assert!(ids(&tree, 7).is_empty());
+    // Not a folder, or not there: nothing.
+    assert!(ids(&tree, 2).is_empty());
+    assert!(ids(&tree, 99).is_empty());
+    // Folded away or searched out, they are still in it.
+    assert!(!tree.toggle_row(0));
+    tree.set_query("loose");
+    assert_eq!(ids(&tree, 1), [2, 4, 5, 6]);
+}
+
+#[test]
 fn search_does_not_match_across_labels() {
     let mut tree = TreeModel::new(vec![
         node(1, 0, NodeKind::Connection(Protocol::Ssh), "ab"),

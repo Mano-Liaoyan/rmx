@@ -1213,6 +1213,56 @@ pub fn quick(bench_target: &Path, shots: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// A folder of three hosts connected from its menu: each opens in a tab of its own, and the one
+/// that asks for a password does not hold up the other two.
+pub fn folder(bench_target: &Path, shots: &Path) -> Result<(), String> {
+    let scratch = Scratch::new();
+    // Outside `~/.ssh`, so only the hosts that name it use it.
+    let key = scratch.path("home/id_folder");
+    let status = Command::new("ssh-keygen")
+        .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+        .arg(&key)
+        .status()
+        .map_err(|err| err.to_string())?;
+    if !status.success() {
+        return Err("ssh-keygen failed".to_owned());
+    }
+    let public = fs::read_to_string(key.with_extension("pub")).map_err(|err| err.to_string())?;
+    let server = Sshd::with_keys(&public)?;
+    let (port, password) = (server.port, server.password.clone());
+    let host = |alias: &str, keyed: bool| {
+        let identity =
+            if keyed { format!("  IdentityFile {}\n", key.display()) } else { "".into() };
+        format!("Host {alias}\n  HostName 127.0.0.1\n  Port {port}\n  User alice\n{identity}")
+    };
+    let config = [host("one", true), host("two", false), host("three", true)].concat();
+    fs::write(scratch.path("home/.ssh/config"), config).map_err(|err| err.to_string())?;
+    let shot = |name: &str| shot_step(shots, name);
+    let row = "Connect all";
+
+    let script = [
+        "await:setup,vault-create-plain,await:unlocked,await:tabs:1".to_owned(),
+        "import-ssh,await:tree:one,await:tree:two,await:tree:three".to_owned(),
+        // The server's key trusted once, so that the only question left is two's password.
+        "open:one,await:host-key,hostkey:always,await:live,await:text:$ ".to_owned(),
+        "disconnect,await:closed,close,await:tabs:1,await:panes:1".to_owned(),
+        format!("menu:SSH config,await:menu-offers:{row},wait,wait"),
+        shot("folder-menu.ppm"),
+        format!("menu-row:{row},wait,press,wait,release,await:no-menu"),
+        "await:tabs:4,await:panes:4".to_owned(),
+        // Two connect while two's password is still being asked for.
+        "await:prompt,await:connected:2,await:prompt,wait,wait".to_owned(),
+        shot("folder-asking.ppm"),
+        format!("answer:{password},await:no-question,await:connected:3,wait,wait"),
+        shot("folder-connected.ppm"),
+    ]
+    .join(",");
+    let report = app_run(bench_target, &scratch, "device", &script)?;
+    report_paths("folder", &report);
+    println!("ok   folder: three hosts in tabs, a password asked for one holding up none");
+    Ok(())
+}
+
 /// Closing the last tab, however it happens: the application stays, offering a new one.
 pub fn last_tab(bench_target: &Path, shots: &Path) -> Result<(), String> {
     let shot = |name: &str| shot_step(shots, name);

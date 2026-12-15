@@ -7,7 +7,17 @@ impl At<'_> {
     pub(super) fn tree_menu(&self, node: NodeId) -> Vec<MenuItem> {
         let Some(info) = self.core.ui.nodes.get(&node.0) else { return Vec::new() };
         if info.kind == NodeKind::Folder {
-            let mut items = vec![
+            let mut items = Vec::new();
+            if self.core.ui.tree.connections_in(node).next().is_some() {
+                items.push(menu_item(
+                    icons::PLUG,
+                    "Connect all",
+                    UiAction::TreeConnectAll(node),
+                    false,
+                ));
+                items.push(MenuItem::Separator);
+            }
+            items.extend([
                 menu_item(icons::PLUS, "New connection", UiAction::NewConnection, false),
                 menu_item(icons::FOLDER, "New folder", UiAction::TreeNewFolder(Some(node)), false),
                 menu_item(icons::PENCIL, "Rename", UiAction::TreeRenameFolder(node), false),
@@ -17,7 +27,7 @@ impl At<'_> {
                     UiAction::TreeFolderLogin(node),
                     false,
                 ),
-            ];
+            ]);
             if info.login {
                 items.push(menu_item(
                     icons::KEY_ROUND,

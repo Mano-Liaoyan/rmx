@@ -106,6 +106,15 @@ impl TreeModel {
         &self.nodes
     }
 
+    /// The connections anywhere inside the folder `id`, in the tree's order, folded or searched
+    /// out of sight or not. Nothing when `id` is not a folder.
+    pub fn connections_in(&self, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        let folder =
+            self.nodes.iter().position(|node| node.id == id && node.kind == NodeKind::Folder);
+        let inside = folder.map_or(0..0, |at| at + 1..self.subtree_end[at] as usize);
+        self.nodes[inside].iter().filter(|node| node.kind != NodeKind::Folder).map(|node| node.id)
+    }
+
     /// How many rows are showing.
     pub fn visible_len(&self) -> usize {
         self.visible.len()

@@ -341,6 +341,8 @@ pub enum UiAction {
     },
     /// Browse the files of this node.
     TreeOpenFiles(NodeId),
+    /// Connect to every connection inside this folder, each in a tab of its own.
+    TreeConnectAll(NodeId),
     /// Show a session to this node.
     TreeShow(NodeId),
     TreeReconnect(NodeId),

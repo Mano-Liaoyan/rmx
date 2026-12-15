@@ -127,6 +127,15 @@ impl At<'_> {
         self.open_node(node, Goal::Session);
     }
 
+    /// Open every connection inside the folder `folder`, each in a tab of its own, in the tree's
+    /// order. Each connects on its own, so one waiting on the user holds up none of the others.
+    pub(super) fn connect_all(&mut self, folder: u64) {
+        let nodes: Vec<NodeId> = self.core.ui.tree.connections_in(NodeId(folder)).collect();
+        for NodeId(node) in nodes {
+            self.open_connection(node);
+        }
+    }
+
     pub(super) fn open_node(&mut self, node: u64, goal: Goal) {
         let Some(info) = self.core.ui.nodes.get(&node) else { return };
         if info.kind == NodeKind::Folder {

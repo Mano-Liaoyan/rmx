@@ -173,6 +173,9 @@ impl At<'_> {
                 };
                 self.win.rects.iter().filter(live).count() == *count
             },
+            C::Connected(count) => {
+                self.core.panes.iter().filter(|pane| pane.link == Link::Live).count() == *count
+            },
             C::Tabs(count) => self.win.workspace.tabs().len() == *count,
             C::Display => self.focused_display().is_some_and(|d| d.pictures > 0),
             C::DisplayFits => self.focused_display().is_some_and(Display::fits_pane),

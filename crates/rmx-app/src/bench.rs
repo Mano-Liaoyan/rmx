@@ -44,8 +44,9 @@
 //! dialog; `await:snippet:<name>` holds until it is known. `files-key:[+]<name>` presses `up`,
 //! `down`, `pageup`, `pagedown`, `home`, `end`, `enter`, `back`, `tab` or `copy` in a file pane,
 //! `+` being Shift. `await:awaiting` holds for a reopened pane left waiting for the user, and
-//! `await:live-shown:<count>` for that many connected panes on screen. `await:broadcast:<count>`
-//! holds until the broadcast group has that many panes.
+//! `await:live-shown:<count>` for that many connected panes on screen, and
+//! `await:connected:<count>` for that many connected remote sessions anywhere.
+//! `await:broadcast:<count>` holds until the broadcast group has that many panes.
 //!
 //! For more than one window: `win:<index>` makes the steps after it act on that window,
 //! `tab-point:<index>` puts the pointer on a tab, and `await:windows:<count>` and
@@ -460,6 +461,8 @@ pub enum Condition {
     Awaiting,
     /// The window acted on has so many panes on screen, each of them connected.
     LiveShown(usize),
+    /// So many remote sessions are connected, in any window and tab.
+    Connected(usize),
     /// The focused remote desktop has drawn a picture.
     Display,
     /// The focused remote desktop has taken the size of its pane.
@@ -776,6 +779,9 @@ fn parse_condition(text: &str) -> Option<Condition> {
     }
     if let Some(count) = text.strip_prefix("live-shown:") {
         return Some(Condition::LiveShown(count.parse().ok()?));
+    }
+    if let Some(count) = text.strip_prefix("connected:") {
+        return Some(Condition::Connected(count.parse().ok()?));
     }
     if text == "awaiting" {
         return Some(Condition::Awaiting);
