@@ -165,6 +165,7 @@ impl At<'_> {
             UiAction::ConnectionCancel => self.win.adopting = None,
             UiAction::QuickOpenDismiss | UiAction::TreeSelect(_) => (),
             UiAction::TreeOpen(NodeId(node)) => self.open_connection(node),
+            UiAction::TreeConnectAll(NodeId(folder)) => self.connect_all(folder),
             UiAction::TreeOpenSplit { id: NodeId(node), down } => {
                 self.open_node_split(node, if down { Axis::Column } else { Axis::Row });
             },

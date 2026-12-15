@@ -111,6 +111,7 @@ fn end_to_end(vendored: bool, shots: Option<&String>) -> ExitCode {
         ("panes", Box::new(|| e2e::panes(&bench_target, &shots))),
         ("broadcast", Box::new(|| e2e::broadcast(&bench_target, &shots))),
         ("quick", Box::new(|| e2e::quick(&bench_target, &shots))),
+        ("folder", Box::new(|| e2e::folder(&bench_target, &shots))),
         ("closing", Box::new(|| e2e::closing(&bench_target, &shots))),
         ("rdp-import", Box::new(|| e2e::rdp_import(&bench_target, &shots))),
     ];

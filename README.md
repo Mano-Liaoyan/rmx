@@ -58,6 +58,8 @@ a bastion is one setting away.
   command as you type.
 - A sidebar tree of your connections, with folders and live status. Hosts from `~/.ssh/config`
   come in with one click, and `.rdp` files from mstsc and other managers through a preview.
+  "Connect all" on a folder opens everything in it, each in a tab of its own, and one that asks
+  for a password or a host key holds up none of the others.
 - Dark and light themes, both drawn by rmx itself, so it looks the same on every platform.
 - Every pane's bar works the same way, whatever the session: a lock when it is encrypted, the
   facts that matter at a glance, then its tools. An SSH pane shows how its server is doing (CPU,
