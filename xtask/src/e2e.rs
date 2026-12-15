@@ -858,6 +858,49 @@ pub fn rdp_import(bench_target: &Path, shots: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Exports of MobaXterm and a SecureCRT `Sessions` folder imported from the sidebar's add menu,
+/// and a Remote Desktop Manager `.rdm` file dropped on the window, each shown in the preview
+/// first and saved in the folders they had. Needs no server.
+pub fn manager_import(bench_target: &Path, shots: &Path) -> Result<(), String> {
+    const MOBAXTERM: &[u8] =
+        include_bytes!("../../crates/rmx-app/tests/managers/mobaxterm.mxtsessions");
+    const SECURECRT: &[u8] =
+        include_bytes!("../../crates/rmx-app/tests/managers/securecrt/Sessions/Linux/web01.ini");
+    const RDM: &[u8] = include_bytes!("../../crates/rmx-app/tests/managers/rdm-export.rdm");
+    let scratch = Scratch::new();
+    let mobaxterm = scratch.path("home/sessions.mxtsessions");
+    let sessions = scratch.path("home/Sessions");
+    let session = sessions.join("Linux/web01.ini");
+    let dropped = scratch.path("home/export.rdm");
+    fs::create_dir_all(sessions.join("Linux"))
+        .map_err(|err| format!("{}: {err}", sessions.display()))?;
+    for (path, bytes) in [(&mobaxterm, MOBAXTERM), (&session, SECURECRT), (&dropped, RDM)] {
+        fs::write(path, bytes).map_err(|err| format!("{}: {err}", path.display()))?;
+    }
+    let row = "Import from another app\u{2026}";
+    let script = [
+        "await:setup,vault-create-plain,await:unlocked,wait,wait".to_owned(),
+        format!("add-menu,await:menu-offers:{row},menu-row:{row},wait,press,wait,release"),
+        format!(
+            "await:prompt,answer:{};{},await:import:7,wait,wait,wait,wait",
+            mobaxterm.display(),
+            sessions.display()
+        ),
+        shot_step(shots, "manager-import-preview.ppm"),
+        "import-confirm:Moved,await:no-question,await:tree:Moved,await:tree:Network".to_owned(),
+        "await:host:web#1|web1.example.org,await:host:web01|web01.example.com".to_owned(),
+        format!("drop:{},await:import:5,wait,wait,wait,wait", dropped.display()),
+        shot_step(shots, "manager-import-rdm-preview.ppm"),
+        "import-confirm:RDM,await:no-question,await:tree:RDM,await:tree:Contoso".to_owned(),
+        "await:host:DC01|dc01.contoso.local,wait,wait".to_owned(),
+        shot_step(shots, "manager-imported.ppm"),
+    ]
+    .join(",");
+    app_run(bench_target, &scratch, "device", &script)?;
+    println!("ok   manager-import: MobaXterm, SecureCRT and RDM exports, previewed, then saved");
+    Ok(())
+}
+
 /// Tearing tabs off with a live SSH session, merging them back, the session reopened after a
 /// restart behind the lock, and snippets sent from the palette.
 pub fn windows(bench_target: &Path, shots: &Path) -> Result<(), String> {

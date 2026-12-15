@@ -15,6 +15,7 @@ mod connect;
 mod files;
 mod gfx;
 mod highlight;
+mod managers;
 mod options;
 mod pacer;
 mod pane;

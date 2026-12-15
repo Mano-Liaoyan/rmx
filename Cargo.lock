@@ -4416,6 +4416,7 @@ dependencies = [
  "ironrdp-rdpfile",
  "libc",
  "log",
+ "quick-xml",
  "ring",
  "rmx-display",
  "rmx-layout",

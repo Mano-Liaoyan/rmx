@@ -19,7 +19,9 @@ use rmx_terminal::{
     ClipboardType, Output, SessionEvent, Sink, TermEvent, Terminal, Wheel, encode_key,
 };
 use rmx_ui::theme::{PANE_BAR_HEIGHT, STRIP_HEIGHT};
-use rmx_ui::widgets::{ConnectionDraft, FilesKey, MenuItem, NodeKind, PromptField, PromptState};
+use rmx_ui::widgets::{
+    ConnectionDraft, FilesKey, ImportLogin, MenuItem, NodeKind, PromptField, PromptState,
+};
 use rmx_ui::{
     Chrome, DesktopScale, FilesAction, KeyCombo, NodeId, Protocol, Sensitive, TabId, ThemeMode,
     ToolMenu, UiAction, egui, icons, snippet,
@@ -131,6 +133,8 @@ pub enum AppEvent {
     LogFailed(PaneId, std::path::PathBuf, String),
     /// `.rdp` files have been read, for the import preview.
     RdpFiles(Vec<crate::rdp_file::ImportedFile>),
+    /// Exports of other connection managers have been read, for the import preview.
+    Exports(Vec<crate::managers::ReadExport>),
     /// What the updater is doing, or found.
     Update(crate::update::Status),
 }

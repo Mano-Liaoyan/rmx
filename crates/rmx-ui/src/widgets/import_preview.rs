@@ -30,6 +30,16 @@ pub struct ImportRow {
     pub include: bool,
 }
 
+/// A login a folder of the source hands down to the connections inside it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ImportLogin {
+    /// The folder, as `a/b` under the one the import goes in.
+    pub group: String,
+    pub username: String,
+    /// The Windows domain, which the RDP connections inside take as their own.
+    pub domain: String,
+}
+
 /// Something of the source that is not a connection, and why.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImportProblem {
@@ -42,6 +52,8 @@ pub struct ImportProblem {
 pub struct ImportPreviewState {
     pub title: String,
     pub rows: Vec<ImportRow>,
+    /// The logins the source's folders hand down, which the connections in them take.
+    pub logins: Vec<ImportLogin>,
     pub problems: Vec<ImportProblem>,
     /// The folder they go in, as `a/b`; empty for the top of the tree.
     pub group: String,
@@ -98,6 +110,9 @@ fn body(ui: &mut Ui, id: Id, state: &mut ImportPreviewState) -> Option<UiAction>
         egui::ScrollArea::vertical().max_height(LIST_HEIGHT).id_salt(id.with("list")).show(
             ui,
             |ui| {
+                for login in &state.logins {
+                    show_login(ui, login);
+                }
                 for (index, row) in state.rows.iter_mut().enumerate() {
                     show_row(ui, id.with(("row", index)), row);
                 }
@@ -148,6 +163,21 @@ fn show_row(ui: &mut Ui, id: Id, row: &mut ImportRow) {
         indented(ui, RichText::new(note).color(p.warning.gamma_multiply(faded)).size(TEXT_SM));
     }
     ui.spacing_mut().item_spacing.y = 8.;
+}
+
+/// A folder that hands down a login, above the connections that take it.
+fn show_login(ui: &mut Ui, login: &ImportLogin) {
+    let p = palette(ui);
+    let user = if login.domain.is_empty() {
+        login.username.clone()
+    } else {
+        format!("{}\\{}", login.domain, login.username)
+    };
+    let text = format!("The folder {} hands down the login {user}", login.group);
+    ui.horizontal_wrapped(|ui| {
+        ui.set_max_width(ui.available_width());
+        ui.label(RichText::new(text).color(p.muted_fg).size(TEXT_SM));
+    });
 }
 
 /// A source that gave no connection.

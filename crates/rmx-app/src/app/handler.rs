@@ -76,6 +76,11 @@ impl ApplicationHandler<AppEvent> for App {
                     at.preview_rdp_files(files);
                 }
             },
+            AppEvent::Exports(read) => {
+                if let Some(mut at) = running.at_active() {
+                    at.preview_exports(read);
+                }
+            },
             AppEvent::Update(status) => running.update_status(status),
             AppEvent::LogFailed(id, path, why) => {
                 if let Some(mut at) = running.at_pane(id) {
@@ -393,6 +398,12 @@ impl ApplicationHandler<AppEvent> for App {
                 at.core.active = at.win.key;
                 at.read_rdp_files(vec![path]);
             },
+            WindowEvent::DroppedFile(path)
+                if !at.core.ui.locked() && crate::managers::is_export(&path) =>
+            {
+                at.core.active = at.win.key;
+                at.read_exports(vec![path]);
+            },
             _ => (),
         }
     }
@@ -477,6 +488,7 @@ fn app_event_name(event: &AppEvent) -> &'static str {
         AppEvent::Vault(_) => "vault",
         AppEvent::LogFailed(..) => "log-failed",
         AppEvent::RdpFiles(_) => "rdp-files",
+        AppEvent::Exports(_) => "exports",
         AppEvent::Update(_) => "update",
     }
 }

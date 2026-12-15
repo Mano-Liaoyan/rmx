@@ -1,2 +1,6 @@
 # Sample .rdp files keep the bytes mstsc writes: UTF-16, CRLF.
 *.rdp binary
+# Sample exports of other connection managers keep the bytes their apps write: CRLF, and
+# Windows-1252 from MobaXterm.
+*.mxtsessions binary
+crates/rmx-app/tests/managers/securecrt/** binary

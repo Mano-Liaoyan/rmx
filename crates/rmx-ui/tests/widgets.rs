@@ -11,9 +11,9 @@ use rmx_ui::virtual_list::{self, window};
 use rmx_ui::widgets::tabs::{TAB_GAP, drop_index, preview_slot, slot_x, tab_width};
 use rmx_ui::widgets::{
     ConnectionDraft, Detail, FileColumnView, FileKind, FileRow, FileSort, FileSortKey, FilesBody,
-    FilesKey, FilesState, FilesView, ImportPreviewState, ImportProblem, ImportRow, InheritedLogin,
-    NewConnectionState, NodeKind, PaneBarView, PaneSecurity, PaneStats, PaneStatus, PaneTool,
-    Panels, PromptState, QuickItem, QuickOpenState, Reveal, SettingsDraft, SettingsState,
+    FilesKey, FilesState, FilesView, ImportLogin, ImportPreviewState, ImportProblem, ImportRow,
+    InheritedLogin, NewConnectionState, NodeKind, PaneBarView, PaneSecurity, PaneStats, PaneStatus,
+    PaneTool, Panels, PromptState, QuickItem, QuickOpenState, Reveal, SettingsDraft, SettingsState,
     SettingsView, SyncDraft, TabStripState, TabView, TitleBarView, TreeModel, TreeNode, TreeState,
     UpdateButton, UpdatesView, connection_tree, file_head_point, file_row_point, files_pane,
     import_preview_dialog, new_connection_dialog, pane_bar, prompt_dialog, quick_open,
@@ -1380,4 +1380,26 @@ fn a_click_on_a_head_sorts_its_column_and_another_click_turns_it_round() {
     // The keyboard goes through the rows as shown too.
     assert_eq!(state.key(FilesKey::End, false, &view), None);
     assert_eq!(state.selected(FileSide::Local), [Arc::from("b")]);
+}
+
+#[test]
+fn the_import_preview_says_which_folders_hand_down_a_login() {
+    let mut harness = Harness::new();
+    let mut state = import_state();
+    state.logins = vec![ImportLogin {
+        group: "Customers/Contoso".into(),
+        username: "admin".into(),
+        domain: "CONTOSO".into(),
+    }];
+    let ctx = harness.ctx.clone();
+    for _ in 0..12 {
+        harness.frame(vec![], |_| import_preview_dialog(&ctx, &mut state));
+    }
+    let texts = painted_text(&mut harness, |_| {
+        import_preview_dialog(&ctx, &mut state);
+    });
+    let expected = "The folder Customers/Contoso hands down the login CONTOSO\\admin";
+    assert!(texts.iter().any(|text| text.contains(expected)), "{expected} in {texts:?}");
+    // The folder's login is not a connection of its own.
+    assert!(texts.iter().any(|text| text.contains("Import 2")), "{texts:?}");
 }

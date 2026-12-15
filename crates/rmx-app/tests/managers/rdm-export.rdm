@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RDMExport>
+  <Connections>
+    <Connection>
+      <ConnectionType>Group</ConnectionType>
+      <Group>Customers</Group>
+      <ID>0b0c5f4e-6a43-4f43-9d3b-0a1f1d0e0001</ID>
+      <Name>Customers</Name>
+    </Connection>
+    <Connection>
+      <ConnectionType>Group</ConnectionType>
+      <Group>Customers\Contoso</Group>
+      <ID>0b0c5f4e-6a43-4f43-9d3b-0a1f1d0e0002</ID>
+      <Name>Contoso</Name>
+      <GroupDetails>
+        <Domain>CONTOSO</Domain>
+        <GroupType>Domain</GroupType>
+        <SafePassword>sealed</SafePassword>
+        <UserName>admin</UserName>
+      </GroupDetails>
+    </Connection>
+    <Connection>
+      <ConnectionType>Group</ConnectionType>
+      <Group>Customers\Fabrikam</Group>
+      <ID>0b0c5f4e-6a43-4f43-9d3b-0a1f1d0e0003</ID>
+      <Name>Fabrikam</Name>
+      <CredentialConnectionID>0b0c5f4e-6a43-4f43-9d3b-0a1f1d0e0010</CredentialConnectionID>
+    </Connection>
+    <Connection>
+      <ConnectionType>Credential</ConnectionType>
+      <ID>0b0c5f4e-6a43-4f43-9d3b-0a1f1d0e0010</ID>
+      <Name>Fabrikam operator</Name>
+      <Credentials>
+        <Domain>FABRIKAM</Domain>
+        <SafePassword>sealed</SafePassword>
+        <UserName>operator</UserName>
+      </Credentials>
+    </Connection>
+    <Connection>
+      <ConnectionType>Credential</ConnectionType>
+      <ID>0b0c5f4e-6a43-4f43-9d3b-0a1f1d0e0011</ID>
+      <Name>Linux root</Name>
+      <Credentials>
+        <SafePassword>sealed</SafePassword>
+        <UserName>root</UserName>
+      </Credentials>
+    </Connection>
+    <Connection>
+      <Url>dc01.contoso.local</Url>
+      <ConnectionType>RDPConfigured</ConnectionType>
+      <CredentialConnectionID>1310CF82-6FAB-4B7A-9EEA-3E2E451CA2CF</CredentialConnectionID> <!-- ggignore: RDM's fixed id for "inherit from folder", not a secret -->
+      <Group>Customers\Contoso</Group>
+      <ID>0b0c5f4e-6a43-4f43-9d3b-0a1f1d0e0020</ID>
+      <Name>DC01</Name>
+      <OpenEmbedded>true</OpenEmbedded>
+      <RDP />
+    </Connection>
+    <Connection>
+      <Url>10.0.0.5:3390</Url>
+      <ConnectionType>RDPConfigured</ConnectionType>
+      <Group>Customers</Group>
+      <ID>0b0c5f4e-6a43-4f43-9d3b-0a1f1d0e0021</ID>
+      <Name>Jump host</Name>
+      <MetaInformation>
+        <PasswordHistory>
+          <PasswordHistory>
+            <SafePassword>sealed</SafePassword>
+          </PasswordHistory>
+        </PasswordHistory>
+      </MetaInformation>
+      <RDP>
+        <Domain>LAB</Domain>
+        <SafePassword>sealed</SafePassword>
+        <UserName>bob</UserName>
+      </RDP>
+    </Connection>
+    <Connection>
+      <ConnectionType>SSHShell</ConnectionType>
+      <CredentialConnectionID>0b0c5f4e-6a43-4f43-9d3b-0a1f1d0e0011</CredentialConnectionID>
+      <Group>Customers\Contoso\Linux</Group>
+      <ID>0b0c5f4e-6a43-4f43-9d3b-0a1f1d0e0022</ID>
+      <Name>web</Name>
+      <Terminal>
+        <Host>web.contoso.local</Host>
+        <HostPort>2222</HostPort>
+      </Terminal>
+    </Connection>
+    <Connection>
+      <ConnectionType>SSHShell</ConnectionType>
+      <Group>Customers\Fabrikam</Group>
+      <ID>0b0c5f4e-6a43-4f43-9d3b-0a1f1d0e0023</ID>
+      <Name>Fabrikam app</Name>
+      <Terminal>
+        <Host>app.fabrikam.local</Host>
+      </Terminal>
+    </Connection>
+    <Connection>
+      <ConnectionType>SSHShell</ConnectionType>
+      <CredentialConnectionID>9f9f9f9f-0000-4000-8000-000000000000</CredentialConnectionID>
+      <ID>0b0c5f4e-6a43-4f43-9d3b-0a1f1d0e0024</ID>
+      <Name>Lone &amp; level</Name>
+      <Terminal>
+        <Host>lone.example.net</Host>
+        <HostPort>22</HostPort>
+        <Username>ops</Username>
+      </Terminal>
+    </Connection>
+    <Connection>
+      <WebBrowserUrl>https://portal.example.net/</WebBrowserUrl>
+      <ConnectionType>WebBrowser</ConnectionType>
+      <Group>Customers</Group>
+      <ID>0b0c5f4e-6a43-4f43-9d3b-0a1f1d0e0025</ID>
+      <Name>Portal</Name>
+      <Web />
+    </Connection>
+  </Connections>
+  <DatabaseID>0b0c5f4e-6a43-4f43-9d3b-0a1f1d0e0099</DatabaseID>
+  <Version>2</Version>
+</RDMExport>

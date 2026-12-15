@@ -452,6 +452,8 @@ pub enum UiAction {
     ImportSshConfig,
     /// Ask for `.rdp` files to import.
     ImportRdpAsk,
+    /// Ask for exports of MobaXterm, SecureCRT or Remote Desktop Manager to import.
+    ImportExportsAsk,
     /// Create what the import preview lists, the rows ticked in `include`, in this group.
     ImportConfirm {
         group: String,
